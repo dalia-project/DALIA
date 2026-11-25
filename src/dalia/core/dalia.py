@@ -761,6 +761,7 @@ class DALIA:
                     rhs=rhs,
                     sparsity="bta",
                 )
+                self._print_reduced_solution()
                 logdet_Q_conditional = self.solver.logdet(sparsity="bta")
                 if capture_matrix:
                     self._save_matrix_snapshot(logdet_Q_conditional)
@@ -1431,6 +1432,7 @@ class DALIA:
                 rhs=rhs,
                 sparsity="bta",
             )
+            self._print_reduced_solution()
 
             x_i_norm = xp.linalg.norm(x_update)
             counter += 1
@@ -1541,6 +1543,15 @@ class DALIA:
         log_conditional = 0.5 * logdet_Q_conditional - 0.5 * quadratic_form
 
         return log_conditional
+
+    def _print_reduced_solution(self) -> None:
+        if not isinstance(self.solver, DistSerinvSolver):
+            return
+        tip_size = self.solver.arrowhead_blocksize
+        if tip_size:
+            tip = get_host(self.solver.reduced_system["B"][-tip_size:]).ravel()
+            values = np.array2string(tip, precision=17, suppress_small=False)
+            print(f"rank {self.initial_comm_world.rank}: x_tip = {values}", flush=True)
 
     def _prepare_matrix_snapshot_directory(self, comm) -> None:
         """Create one run directory and share its path within the calling group."""

@@ -200,10 +200,10 @@ if __name__ == "__main__":
     dalia_dict = {
         "solver": {
             "type": "serinv",
-            "min_processes": args.solver_min_p,
+            "min_processes": 2,
         },
         "minimize": {
-            "max_iter": args.max_iter,
+            "max_iter": 5,
             "gtol": 1e-3,
             "disp": True,
             "maxcor": len(coreg_model.theta_external),
@@ -215,6 +215,10 @@ if __name__ == "__main__":
         "eps_gradient_f": 1e-3,
         "eps_hessian_f": 5 * 1e-3,
         "simulation_dir": ".",
+        ## exporting snap shots
+        "save_matrix_snapshots": True,
+        "matrix_snapshot_interval": 5,
+        "output_dir": "./gst_medium_output",
     }
     dalia = DALIA(
         model=coreg_model,
@@ -223,6 +227,12 @@ if __name__ == "__main__":
 
     # Run the optimization
     results = dalia.run()
+
+
+    # load folder back into system
+    # compare results
+
+    exit()
 
     print_msg("\n--- DALIA results ---")
 

@@ -66,10 +66,10 @@ if __name__ == "__main__":
     dalia_dict = {
         "solver": {
             "type": "serinv", 
-            "min_processes": args.solver_min_p,
+            "min_processes": 4,
         },
         "minimize": {
-            "max_iter": args.max_iter, 
+            "max_iter": 5, 
             "gtol": 1e-3, 
             "disp": True,
         },
@@ -79,6 +79,10 @@ if __name__ == "__main__":
         "eps_inner_iteration": 1e-3,
         "eps_gradient_f": 1e-3,
         "simulation_dir": ".",
+        ## exporting snap shots
+        "save_matrix_snapshots": True,
+        "matrix_snapshot_interval": 5,
+        "output_dir": "./gst_medium_output",
     }
     dalia = DALIA(
         model=model,
