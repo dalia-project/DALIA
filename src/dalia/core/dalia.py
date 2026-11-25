@@ -1584,11 +1584,7 @@ class DALIA:
             logging.info("Saving matrix snapshots to %s", self._matrix_snapshot_dir)
 
     def _save_matrix_snapshot(self, logdet_Q_conditional: float) -> None:
-        """Save each rank's full allocated reduced arrays after solve.
-
-        No reduced arrays are sliced. reduced_B contains the reduced solution,
-        since the solver overwrites its right-hand side in place.
-        """
+        """Save the arrow-tip factor, solution and metadata after solve."""
         self._prepare_matrix_snapshot_directory(self.comm_qeval)
 
         distributed = isinstance(self.solver, DistSerinvSolver)
@@ -1597,9 +1593,16 @@ class DALIA:
             if distributed
             else self.solver.A_arrow_tip_block
         )
+        tip_size = tip.shape[0]
+        x_tip = (
+            self.solver.reduced_system["B"][-tip_size:]
+            if distributed
+            else self.model.x[-tip_size:]
+        )
         world_rank = self.initial_comm_world.rank
         record = dict(
-            A_arrow_tip_block=np.array(get_host(tip), copy=True),
+            A_arrow_tip_block=np.tril(np.array(get_host(tip), copy=True)),
+            x_tip=np.array(get_host(x_tip), copy=True).reshape(-1),
             theta_internal=np.array(get_host(self.model.theta_internal), copy=True),
             theta_external=np.array(get_host(self.model.theta_external), copy=True),
             logdet_Q_conditional=float(logdet_Q_conditional),
@@ -1615,23 +1618,8 @@ class DALIA:
             matrix="Q_conditional",
             array_state="after_solve",
             tip_source="reduced_system" if distributed else "solver",
-            schema_version=6,
+            schema_version=7,
         )
-        if distributed:
-            record["A_arrow_tip_block_local"] = np.array(
-                get_host(self.solver.A_arrow_tip_block), copy=True
-            )
-            for name in ("A_diagonal_blocks", "A_lower_diagonal_blocks",
-                         "A_lower_arrow_blocks", "A_arrow_tip_block", "B"):
-                record[f"reduced_{name}"] = np.array(
-                    get_host(self.solver.reduced_system[name]), copy=True
-                )
-        else:
-            bottom_blocks = get_host(self.solver.A_arrow_bottom_blocks)
-            record["A_arrow_bottom_blocks"] = np.ascontiguousarray(
-                np.concatenate(bottom_blocks, axis=1)
-            )
-
         iteration_dir = self._matrix_snapshot_dir / f"iteration_{self.iter:06d}"
         iteration_dir.mkdir(parents=True, exist_ok=True)
         destination = iteration_dir / f"rank_{world_rank:06d}.npz"
@@ -1661,7 +1649,7 @@ class DALIA:
             solver_rank=self.comm_qeval.rank,
             solver_size=self.comm_qeval.size,
             f_value=float(f_value),
-            schema_version=6,
+            schema_version=7,
             **{name: float(value) if value is not None else np.nan
                for name, value in components.items()},
         )
