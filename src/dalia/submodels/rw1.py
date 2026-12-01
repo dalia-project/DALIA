@@ -4,11 +4,11 @@ from tabulate import tabulate
 from dalia import sp, xp
 from dalia.configs.constraints_config import SumToZeroConstraintConfig
 from dalia.configs.submodels_config import RW1SubModelConfig
-from dalia.core.submodel import SubModel
+from dalia.submodels.random_walk import RandomWalkSubModel
 from dalia.utils import add_str_header
 
 
-class RW1SubModel(SubModel):
+class RW1SubModel(RandomWalkSubModel):
     """Fit a random walk of order 1 on the locations s_1 < ... < s_n, the
     Wiener process observed at the locations: the increments are independent,
     x_{i+1} - x_i ~ N(0, d_i / tau) with d_i = s_{i+1} - s_i the gaps

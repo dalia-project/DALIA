@@ -7,11 +7,11 @@ from dalia.configs.constraints_config import (
     SumToZeroConstraintConfig,
 )
 from dalia.configs.submodels_config import RW2SubModelConfig
-from dalia.core.submodel import SubModel
+from dalia.submodels.random_walk import RandomWalkSubModel
 from dalia.utils import add_str_header
 
 
-class RW2SubModel(SubModel):
+class RW2SubModel(RandomWalkSubModel):
     """Fit a random walk of order 2 on the locations s_1 < ... < s_n, the
     Galerkin approximation of the integrated Wiener process d^2 x / dt^2 = dW / dt
     (Lindgren & Rue 2008, "On the second-order random walk model for irregular
