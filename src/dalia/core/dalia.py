@@ -1297,40 +1297,42 @@ class DALIA:
         check_vector_consistency(theta_external, comm=self.comm_world, flag="theta_external", verbose="Full")
         check_vector_consistency(x_star, comm=self.comm_world, flag="x_star", verbose="Minimal")
 
-        if self.model.is_likelihood_gaussian():
-            # TODO: this should be only called by rank 0?
-            if theta_external is None and x_star is None:
-                print(
-                    "Computing marginal variances for currently stored latent parameters. "
-                )
-                x_star = self.model.x
-                theta_external = self.model.theta_external
+        # TODO: this should be only called by rank 0?
+        ## this will be called linear predictor but in other branch 
+        ## ignore for now
+        if theta_external is None and x_star is None:
+            print(
+                "Computing marginal variances for currently stored latent parameters. "
+            )
+            x_star = self.model.x
+            theta_external = self.model.theta_external
 
-            if theta_external is None or x_star is None:
-                raise ValueError(
-                    "BOTH or NEITHER theta and x_star must be provided to compute the marginal variances."
-                )
-
-                # check order x_star ... -> potentially need to reorder marginal variances
-            self._compute_covariance_latent_parameters(theta_external, x_star)
-
-            # now only extract diagonal elements corresponding to marginal variances of the latent parameters
-            variances_latent = self.solver._structured_to_spmatrix(
-                self.model.Q_conditional,
-                sparsity="bta",
+        if theta_external is None or x_star is None:
+            raise ValueError(
+                "BOTH or NEITHER theta and x_star must be provided to compute the marginal variances."
             )
 
-            # compute diag(A Q_selected_inv A^T)
-            # TODO: sparsify this. can be improved A LOT
-            marginal_variances_observations = (
-                self.model.a @ variances_latent @ self.model.a.T
-            ).diagonal()
+            # check order x_star ... -> potentially need to reorder marginal variances
+        self._compute_covariance_latent_parameters(theta_external, x_star)
 
-            return marginal_variances_observations
-
-        raise NotImplementedError(
-            "in compute marginals observations: Only Gaussian likelihood is currently supported."
+        # now only extract diagonal elements corresponding to marginal variances of the latent parameters
+        variances_latent = self.solver._structured_to_spmatrix(
+            self.model.Q_conditional,
+            sparsity="bta",
         )
+
+        # compute diag(A Q_selected_inv A^T)
+        # TODO: sparsify this. can be improved A LOT
+        marginal_variances_observations = (
+            self.model.a @ variances_latent @ self.model.a.T
+        ).diagonal()
+
+        return marginal_variances_observations
+
+    ## develop new function that takes the marginal variances of the linear predictor
+    ## computed in get_marginal_variances_observations()
+    ## and develops posterior marginal distributions of expected value of the observations
+
 
     def _inner_iteration(
         self,
