@@ -28,11 +28,8 @@ class RW1SubModel(RandomWalkSubModel):
     intrinsic: bool = True
     order: int = 1
 
-    def construct_Q_prior(self, **kwargs) -> sp.sparse.coo_matrix:
-        """Construct the prior precision matrix Q = tau * R."""
-
-        # kwargs expects hyperparameters in external scale
-        tau = kwargs.get("tau")
+    def construct_structure_matrix(self) -> sp.sparse.spmatrix:
+        """Construct the structure matrix R = D^T diag(1 / d) D."""
 
         # R = D^T diag(1 / d) D, tridiagonal, from the gaps d_i = s_{i+1} - s_i
         inv_d = 1.0 / xp.diff(self.locations)
@@ -41,13 +38,7 @@ class RW1SubModel(RandomWalkSubModel):
         diag = xp.concatenate([inv_d[:1], inv_d[:-1] + inv_d[1:], inv_d[-1:]])
         off_diag = -inv_d
 
-        Q_prior = tau * sp.sparse.diags([off_diag, diag, off_diag], [-1, 0, 1])
-
-        # need this -> otherwise there might be a sorting issue
-        Q_prior = Q_prior.tocsr()
-        Q_prior.sort_indices()
-
-        return Q_prior.tocoo()
+        return sp.sparse.diags([off_diag, diag, off_diag], [-1, 0, 1])
 
     def _construct_identifiability_constraints(self) -> list:
         """The null space of R is the constant vector, so the prior does not

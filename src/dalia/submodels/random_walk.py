@@ -1,9 +1,11 @@
 # Copyright 2024-2025 DALIA authors. All rights reserved.
 
+from abc import abstractmethod
+
 import numpy as np
 from tabulate import tabulate
 
-from dalia import NDArray, xp
+from dalia import NDArray, sp, xp
 from dalia.configs.submodels_config import SubModelConfig
 from dalia.core.submodel import SubModel
 from dalia.utils import add_str_header
@@ -13,6 +15,10 @@ class RandomWalkSubModel(SubModel):
     """Base class of the random walk submodels (RW1, RW2): a random walk of
     order `order` lives on one-dimensional locations s_1 < ... < s_n, one per
     latent parameter, and needs at least `order` + 1 of them.
+
+    Its precision matrix is Q = tau * R. The structure matrix R depends only on
+    the locations, so it is constructed once, by the construct_structure_matrix
+    of each subclass.
     """
 
     # Order of the random walk, set by each subclass
@@ -33,6 +39,24 @@ class RandomWalkSubModel(SubModel):
             )
 
         self.load_locations()
+
+        self.R: sp.sparse.csr_matrix = self.construct_structure_matrix().tocsr()
+        self.R.sort_indices()
+
+    @abstractmethod
+    def construct_structure_matrix(self) -> sp.sparse.spmatrix:
+        """Construct the structure matrix R of the random walk on self.locations."""
+        ...
+
+    def construct_Q_prior(self, **kwargs) -> sp.sparse.spmatrix:
+        """Construct the prior precision matrix Q = tau * R, in the CSR format
+        of R. The random walks are intrinsic: the wrapper of SubModel adds the
+        diagonal and returns Q in COO format."""
+
+        # kwargs expects hyperparameters in external scale
+        tau = kwargs.get("tau")
+
+        return tau * self.R
 
     def load_locations(self) -> NDArray:
         """Load the locations of the latent parameters from `locations.npy` in
