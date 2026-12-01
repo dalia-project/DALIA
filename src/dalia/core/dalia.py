@@ -213,11 +213,11 @@ class DALIA:
                 )
 
         # Feasible point where the Gaussian path evaluates f(theta): the minimum-norm
-        # solution of C x = e, zero without constraints or when e = 0
+        # solution of c x = e, zero without constraints or when e = 0
         self.x_feasible = xp.zeros(self.model.n_latent_parameters, dtype=xp.float64)
-        if self.model.C is not None:
-            C = self.model.C
-            self.x_feasible = C.T @ xp.linalg.solve(C @ C.T, self.model.e)
+        if self.model.c is not None:
+            c = self.model.c
+            self.x_feasible = c.T @ xp.linalg.solve(c @ c.T, self.model.e)
 
         # --- Set up recurrent variables
         self.gradient_f = xp.zeros(self.model.n_hyperparameters, dtype=xp.float64)
@@ -705,7 +705,7 @@ class DALIA:
             toc = time.perf_counter()
             self.t_construction_qprior += toc - tic
 
-            # Evaluation point: any x with C x = e gives the same f(theta),
+            # Evaluation point: any x with c x = e gives the same f(theta),
             x = self.x_feasible.copy()
             eta = self.model.a @ x
 
@@ -801,8 +801,8 @@ class DALIA:
                 )
             )
             # At the constrained mode, which is the constrained mean of the Gaussian
-            # approximation, only the normaliser 1/2 log|C Q_c^-1 C^T| of the correction
-            # remains; computed before the prior refactorizes the solver
+            # approximation, only the normaliser 1/2 log|c Q_conditional^-1 c^T| of
+            # the correction remains; computed before the prior refactorizes the solver
             constraint_correction, _ = self.update_constrained(
                 x=self.model.x, mu=self.model.x, sparsity="bta"
             )
@@ -1310,7 +1310,7 @@ class DALIA:
 
         marginal_variances = extract_diagonal(marginal_variances_sp)
 
-        # The solver still holds the Q_c factor after the selected inversion
+        # The solver still holds the Q_conditional factor after the selected inversion
         return self.model.latent_to_user_order(
             self.update_constrained_variance(
                 variances=marginal_variances, sparsity="bta"
@@ -1435,7 +1435,7 @@ class DALIA:
                 rhs=rhs,
                 sparsity="bta",
             )
-            if self.model.C is not None:
+            if self.model.c is not None:
                 # Constrained Newton step: constrained mean of the local Gaussian approximation
                 _, x_new = self.update_constrained(
                     x=x_star, mu=x_star + x_update, sparsity="bta"
@@ -1454,12 +1454,12 @@ class DALIA:
         sparsity: str,
     ) -> tuple:
         """
-        Correction of the log density and mean of the GMRF N(mu, Q^{-1}) conditioned on C x = e.
+        Correction of the log density and mean of the GMRF N(mu, Q^{-1}) conditioned on c x = e.
 
         Parameters
         ----------
         x : NDArray
-            Evaluation point of the log density, must satisfy C x = e.
+            Evaluation point of the log density, must satisfy c x = e.
         mu : NDArray
             Unconstrained mean.
         sparsity : str
@@ -1468,8 +1468,8 @@ class DALIA:
         Returns
         -------
         correction : float
-            log p(x | C x = e) - log p(x) + 1/2 log|C C^T| - k/2 log(2 pi),
-            i.e. the correction without the terms that depend only on C, which
+            log p(x | c x = e) - log p(x) + 1/2 log|c c^T| - k/2 log(2 pi),
+            i.e. the correction without the terms that depend only on c, which
             cancel between the prior and the conditional in f(theta).
             0 if there are no constraints.
         mu_star : NDArray
@@ -1477,30 +1477,30 @@ class DALIA:
 
         Notes
         -----
-        Bayes rule: log p(x | Cx) = log p(x) + log p(Cx | x) - log p(Cx), with
-        .. math:: log p(Cx | x) = -1/2 log|C C^T|
-        .. math:: log p(Cx) = -k/2 log(2 pi) - 1/2 log|C Q^{-1} C^T| - 1/2 (Cx - C mu)^T (C Q^{-1} C^T)^{-1} (Cx - C mu)
-        The terms depending only on C, -1/2 log|C C^T| + k/2 log(2 pi), are dropped:
+        Bayes rule: log p(x | cx) = log p(x) + log p(cx | x) - log p(cx), with
+        .. math:: log p(cx | x) = -1/2 log|c c^T|
+        .. math:: log p(cx) = -k/2 log(2 pi) - 1/2 log|c Q^{-1} c^T| - 1/2 (cx - c mu)^T (c Q^{-1} c^T)^{-1} (cx - c mu)
+        The terms depending only on c, -1/2 log|c c^T| + k/2 log(2 pi), are dropped:
         they are the same for the prior and the conditional and cancel in f(theta).
-        .. math:: mu^* = mu - Q^{-1} C^T (C Q^{-1} C^T)^{-1} (C mu - e)
+        .. math:: mu^* = mu - Q^{-1} c^T (c Q^{-1} c^T)^{-1} (c mu - e)
         """
-        C = self.model.C
-        if C is None:
+        c = self.model.c
+        if c is None:
             return 0.0, mu
 
-        # V = Q^{-1} C^T, the solver overwrites the rhs
-        V = self.solver.solve(rhs=C.T.copy(), sparsity=sparsity)
+        # V = Q^{-1} c^T, the solver overwrites the rhs
+        V = self.solver.solve(rhs=c.T.copy(), sparsity=sparsity)
 
-        # W = C Q^{-1} C^T
-        W = C @ V
+        # W = c Q^{-1} c^T
+        W = c @ V
         _, logdet_W = xp.linalg.slogdet(W)
 
         # --- Correction of the log density
-        Cr = C @ (x - mu)
-        correction = 0.5 * logdet_W + 0.5 * Cr.T @ xp.linalg.solve(W, Cr)
+        cr = c @ (x - mu)
+        correction = 0.5 * logdet_W + 0.5 * cr.T @ xp.linalg.solve(W, cr)
 
-        # --- Constrained mean, mu - V W^-1 (C mu - e)  (= mu - U^T (C mu - e))
-        mu_star = mu - V @ xp.linalg.solve(W, C @ mu - self.model.e)
+        # --- Constrained mean, mu - V W^-1 (c mu - e)  (= mu - U^T (c mu - e))
+        mu_star = mu - V @ xp.linalg.solve(W, c @ mu - self.model.e)
 
         return correction, mu_star
 
@@ -1510,7 +1510,7 @@ class DALIA:
         sparsity: str,
     ) -> NDArray:
         """
-        Marginal variances of the GMRF N(mu, Q^{-1}) conditioned on C x = e.
+        Marginal variances of the GMRF N(mu, Q^{-1}) conditioned on c x = e.
 
         Parameters
         ----------
@@ -1526,21 +1526,21 @@ class DALIA:
 
         Notes
         -----
-        Conditioning by kriging (Rue & Held, 2005), with V = Q^{-1} C^T, W = C V and
+        Conditioning by kriging (Rue & Held, 2005), with V = Q^{-1} c^T, W = c V and
         U = W^{-1} V^T:
-        .. math:: Cov(x | C x = e) = Q^{-1} - Q^{-1} C^T (C Q^{-1} C^T)^{-1} C Q^{-1} = Q^{-1} - V U
+        .. math:: Cov(x | c x = e) = Q^{-1} - Q^{-1} c^T (c Q^{-1} c^T)^{-1} c Q^{-1} = Q^{-1} - V U
         Only its diagonal is computed, without forming the n x n matrix V U:
-        .. math:: Var(x_i | C x = e) = Var(x_i) - sum_j V_ij U_ji
+        .. math:: Var(x_i | c x = e) = Var(x_i) - sum_j V_ij U_ji
         """
-        C = self.model.C
-        if C is None:
+        c = self.model.c
+        if c is None:
             return variances
 
-        # V = Q^{-1} C^T, the solver overwrites the rhs
-        V = self.solver.solve(rhs=C.T.copy(), sparsity=sparsity)
+        # V = Q^{-1} c^T, the solver overwrites the rhs
+        V = self.solver.solve(rhs=c.T.copy(), sparsity=sparsity)
 
-        # W = C Q^{-1} C^T
-        W = C @ V
+        # W = c Q^{-1} c^T
+        W = c @ V
 
         # U = W^{-1} V^T
         U = xp.linalg.solve(W, V.T)
@@ -1582,7 +1582,7 @@ class DALIA:
         if x is not None:
             log_prior_latent_parameters -= 0.5 * x.T @ self.model.Q_prior @ x
 
-        if self.model.C is not None:
+        if self.model.c is not None:
             # x = None means evaluated in 0, only feasible if e = 0; the prior mean is 0
             x_eval = xp.zeros(self.model.n_latent_parameters) if x is None else x
             correction, _ = self.update_constrained(

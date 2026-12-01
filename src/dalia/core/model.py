@@ -366,8 +366,8 @@ class Model(ABC):
 
             self.a: NDArray = xp.concatenate(data, axis=1)
 
-        # --- Linear constraints C x = e from the submodels and the model
-        self.C, self.e = self.construct_constraints(constraints)
+        # --- Linear constraints c x = e from the submodels and the model
+        self.c, self.e = self.construct_constraints(constraints)
 
         self.permutation_latent_variables = xp.arange(0, self.n_latent_parameters, 1)
         self.inverse_permutation_latent_variables = xp.arange(
@@ -517,7 +517,7 @@ class Model(ABC):
     ########################################################################
 
     def construct_constraints(self, constraints: list[ConstraintConfig] = None) -> tuple:
-        """Combine the constraints of the submodels and of the model into C x = e.
+        """Combine the constraints of the submodels and of the model into c x = e.
 
         Parameters
         ----------
@@ -526,7 +526,7 @@ class Model(ABC):
 
         Returns
         -------
-        C : NDArray
+        c : NDArray
             Constraint matrix of shape (k, n_latent_parameters), None without constraints.
         e : NDArray
             Right-hand side of shape (k,), None without constraints.
@@ -538,42 +538,42 @@ class Model(ABC):
         submodels. The rows are stacked: submodels first, in their final order,
         then the model constraints.
         """
-        C_rows = []
+        c_rows = []
         e_rows = []
 
         for i, submodel in enumerate(self.submodels):
-            submodel_C, submodel_e = submodel.construct_constraints()
-            if submodel_C is None:
+            submodel_c, submodel_e = submodel.construct_constraints()
+            if submodel_c is None:
                 continue
 
-            C = xp.zeros(
-                (submodel_C.shape[0], self.n_latent_parameters), dtype=xp.float64
+            c = xp.zeros(
+                (submodel_c.shape[0], self.n_latent_parameters), dtype=xp.float64
             )
-            C[
+            c[
                 :, self.latent_parameters_idx[i] : self.latent_parameters_idx[i + 1]
-            ] = submodel_C
+            ] = submodel_c
 
-            C_rows.append(C)
+            c_rows.append(c)
             e_rows.append(submodel_e)
 
         for constraint in constraints or []:
-            C, e = constraint.build(self.n_latent_parameters)
-            C_rows.append(C)
+            c, e = constraint.build(self.n_latent_parameters)
+            c_rows.append(c)
             e_rows.append(e)
 
-        if len(C_rows) == 0:
+        if len(c_rows) == 0:
             return None, None
 
-        C = xp.concatenate(C_rows, axis=0)
+        c = xp.concatenate(c_rows, axis=0)
         e = xp.concatenate(e_rows)
 
-        if xp.linalg.matrix_rank(C) < C.shape[0]:
+        if xp.linalg.matrix_rank(c) < c.shape[0]:
             raise ValueError(
-                "The combined constraints C must have full row rank: some constraints "
+                "The combined constraints c must have full row rank: some constraints "
                 "are redundant or conflicting."
             )
 
-        return C, e
+        return c, e
 
     def construct_Q_prior(self) -> sp.sparse.spmatrix:
         kwargs = {}
@@ -890,7 +890,7 @@ class Model(ABC):
             self.n_latent_parameters,
             self.n_observations,
             self.likelihood_config.type.capitalize(),
-            0 if self.C is None else self.C.shape[0],
+            0 if self.c is None else self.c.shape[0],
         ]
 
         model_table = tabulate(

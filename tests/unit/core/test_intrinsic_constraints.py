@@ -84,14 +84,14 @@ def make_config(solver):
 
 def reference(model, theta_internal, likelihood):
     """Exact intrinsic model, no diagonal: Laplace approximation in reduced
-    coordinates x = Z z, Z an orthonormal basis of null(C), with the intrinsic
-    normaliser (n - 1) / 2 * log(tau). Returns -log p(y | theta, Cx=0) - log p(theta)
+    coordinates x = Z z, Z an orthonormal basis of null(c), with the intrinsic
+    normaliser (n - 1) / 2 * log(tau). Returns -log p(y | theta, cx=0) - log p(theta)
     up to a theta-independent constant, the constrained mode and the marginal sd."""
     model.theta_internal = xp.asarray(theta_internal)
     tau = float(model.theta_external[model.theta_keys.index("tau")])
     a = model.a.toarray()
     y = np.asarray(model.y)
-    Z = scipy.linalg.null_space(np.asarray(model.C))
+    Z = scipy.linalg.null_space(np.asarray(model.c))
 
     D = np.diff(np.eye(N), axis=0)
     Q = np.zeros((N + 1, N + 1))

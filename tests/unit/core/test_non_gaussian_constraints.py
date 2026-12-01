@@ -29,9 +29,9 @@ def make_config(solver):
     )
 
 
-def reference(model, theta_internal, C, e):
+def reference(model, theta_internal, c, e):
     """Dense Laplace approximation in reduced coordinates x = x0 + N z, with N an
-    orthonormal basis of null(C): -log p(y | theta, Cx=e) - log p(theta) up to a
+    orthonormal basis of null(c): -log p(y | theta, cx=e) - log p(theta) up to a
     theta-independent constant, and the constrained mode. Poisson likelihood."""
     model.theta_internal = xp.asarray(theta_internal)
     Q = model.construct_Q_prior().toarray()
@@ -39,11 +39,11 @@ def reference(model, theta_internal, C, e):
     y = np.asarray(model.y)
     n = Q.shape[0]
 
-    if C is None:
+    if c is None:
         x0, null = np.zeros(n), np.eye(n)
     else:
-        x0 = C.T @ np.linalg.solve(C @ C.T, e)
-        null = scipy.linalg.null_space(C)
+        x0 = c.T @ np.linalg.solve(c @ c.T, e)
+        null = scipy.linalg.null_space(c)
 
     # Constrained prior in z: N(m, P^-1)
     P = null.T @ Q @ null
@@ -81,14 +81,14 @@ C_GENERAL, E_GENERAL = general_constraint()
 CASES = {
     "none": ([], []),
     "sum_to_zero": ([{"type": "sum_to_zero"}], []),
-    "general": ([], [{"type": "linear", "C": C_GENERAL, "e": E_GENERAL}]),
+    "general": ([], [{"type": "linear", "c": C_GENERAL, "e": E_GENERAL}]),
 }
 
 
 def constraint_matrix(model):
-    if model.C is None:
+    if model.c is None:
         return None, None
-    return np.asarray(model.C), np.asarray(model.e)
+    return np.asarray(model.c), np.asarray(model.e)
 
 
 @pytest.mark.parametrize("solver", ["dense", "scipy"])
@@ -96,10 +96,10 @@ def constraint_matrix(model):
 def test_mode_matches_reference(poisson_input_dir, build_poisson_model, solver, case):
     model = build_poisson_model(poisson_input_dir, *CASES[case])
     dalia = DALIA(model=model, config=make_config(solver))
-    C, e = constraint_matrix(model)
+    c, e = constraint_matrix(model)
 
     dalia._evaluate_f(xp.asarray(THETAS[0]))
-    _, x_ref = reference(model, THETAS[0], C, e)
+    _, x_ref = reference(model, THETAS[0], c, e)
 
     np.testing.assert_allclose(
         np.asarray(model.x), x_ref, rtol=RTOLS["relaxed"], atol=ATOLS["relaxed"]
@@ -127,10 +127,10 @@ def test_infeasible_warm_start_reaches_constrained_mode(
 def test_f_matches_reference(poisson_input_dir, build_poisson_model, solver, case):
     model = build_poisson_model(poisson_input_dir, *CASES[case])
     dalia = DALIA(model=model, config=make_config(solver))
-    C, e = constraint_matrix(model)
+    c, e = constraint_matrix(model)
 
     f = [float(dalia._evaluate_f(xp.asarray(theta))) for theta in THETAS]
-    f_ref = [reference(model, theta, C, e)[0] for theta in THETAS]
+    f_ref = [reference(model, theta, c, e)[0] for theta in THETAS]
 
     np.testing.assert_allclose(
         np.diff(f), np.diff(f_ref), rtol=RTOLS["relaxed"], atol=ATOLS["relaxed"]

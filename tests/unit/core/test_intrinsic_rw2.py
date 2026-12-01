@@ -81,7 +81,7 @@ def make_config(solver):
             "solver": {"type": solver},
             "verbosity": 0,
             "inner_iteration_max_iter": 100,
-            # the constrained Newton step stalls around 1e-9: the rows of C, the
+            # the constrained Newton step stalls around 1e-9: the rows of c, the
             # ones and the raw locations s, are far from orthogonal
             "eps_inner_iteration": 1e-8,
             "minimize": {"max_iter": 10, "gtol": 1e-3, "maxcor": 2},
@@ -105,14 +105,14 @@ def structure_matrix(s):
 
 def reference(model, theta_internal, likelihood):
     """Exact intrinsic RW2, no diagonal: Laplace approximation in reduced
-    coordinates x = Z z, Z an orthonormal basis of null(C). Returns
-    -log p(y | theta, Cx=0) - log p(theta) up to a theta-independent constant,
+    coordinates x = Z z, Z an orthonormal basis of null(c). Returns
+    -log p(y | theta, cx=0) - log p(theta) up to a theta-independent constant,
     the constrained mode and the marginal sd."""
     model.theta_internal = xp.asarray(theta_internal)
     tau = float(model.theta_external[model.theta_keys.index("tau")])
     a = model.a.toarray()
     y = np.asarray(model.y)
-    Z = scipy.linalg.null_space(np.asarray(model.C))
+    Z = scipy.linalg.null_space(np.asarray(model.c))
 
     Q = np.zeros((N + 1, N + 1))
     Q[:N, :N] = tau * structure_matrix(S)

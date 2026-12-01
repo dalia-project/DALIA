@@ -156,25 +156,25 @@ def coregional_config():
 
 def test_submodel_constraint_follows_reordering():
     model = build_gst_small(
-        regression_constraints=[{"type": "linear", "C": [[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]]}]
+        regression_constraints=[{"type": "linear", "c": [[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]]}]
     )
 
     assert isinstance(model.submodels[0], SpatioTemporalSubModel)
-    C = np.asarray(model.C)
-    assert C.shape == (1, 466)
-    np.testing.assert_array_equal(C[0, :460], np.zeros(460))
-    np.testing.assert_array_equal(C[0, 460:], np.arange(1.0, 7.0))
+    c = np.asarray(model.c)
+    assert c.shape == (1, 466)
+    np.testing.assert_array_equal(c[0, :460], np.zeros(460))
+    np.testing.assert_array_equal(c[0, 460:], np.arange(1.0, 7.0))
 
 
 def test_model_constraint_uses_final_latent_order():
     row = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
-    C_model = np.zeros((1, 466))
-    C_model[0, 460:] = row
+    c_model = np.zeros((1, 466))
+    c_model[0, 460:] = row
 
-    on_submodel = build_gst_small(regression_constraints=[{"type": "linear", "C": [row]}])
-    on_model = build_gst_small(constraints=[{"type": "linear", "C": C_model}])
+    on_submodel = build_gst_small(regression_constraints=[{"type": "linear", "c": [row]}])
+    on_model = build_gst_small(constraints=[{"type": "linear", "c": c_model}])
 
-    np.testing.assert_array_equal(np.asarray(on_model.C), np.asarray(on_submodel.C))
+    np.testing.assert_array_equal(np.asarray(on_model.c), np.asarray(on_submodel.c))
 
 
 def coregional_model(models, constraints=()):
@@ -200,12 +200,12 @@ def test_coregional_variate_constraint_follows_spatio_temporal_permutation():
 
     model = coregional_model([constrained, coregional_variate(2)])
 
-    C = np.asarray(model.C)
-    assert C.shape == (1, 2 * ns * nt + 2 * nb)
+    c = np.asarray(model.c)
+    assert c.shape == (1, 2 * ns * nt + 2 * nb)
     expected = np.zeros(2 * ns * nt + 2 * nb)
     for t in range(nt):
         expected[t * 2 * ns : t * 2 * ns + ns] = 1.0
-    np.testing.assert_array_equal(C[0], expected)
+    np.testing.assert_array_equal(c[0], expected)
     np.testing.assert_array_equal(np.asarray(model.e), [0.0])
 
 
@@ -217,16 +217,16 @@ def test_coregional_variate_constraint_follows_spatial_permutation():
 
     model = coregional_model([spatial_variate(1), constrained])
 
-    C = np.asarray(model.C)
-    assert C.shape == (1, 2 * ns + 2 * nb)
+    c = np.asarray(model.c)
+    assert c.shape == (1, 2 * ns + 2 * nb)
     expected = np.zeros(2 * ns + 2 * nb)
     expected[ns : 2 * ns] = 1.0
-    np.testing.assert_array_equal(C[0], expected)
+    np.testing.assert_array_equal(c[0], expected)
 
 
 def test_coregional_level_constraint_is_given_in_stacked_order():
     """A constraint declared on the CoregionalModel has its columns in the stacked
-    order; the model permutes them so that C x is the same in both orders."""
+    order; the model permutes them so that c x is the same in both orders."""
     n = 2 * 354 * 12 + 2
     rng = np.random.default_rng(3)
     row = rng.normal(size=n)
@@ -234,12 +234,12 @@ def test_coregional_level_constraint_is_given_in_stacked_order():
 
     model = coregional_model(
         [coregional_variate(1), coregional_variate(2)],
-        constraints=[{"type": "linear", "C": [row.tolist()], "e": [e]}],
+        constraints=[{"type": "linear", "c": [row.tolist()], "e": [e]}],
     )
 
     x_stacked = rng.normal(size=n)
     np.testing.assert_allclose(
-        np.asarray(model.C) @ stacked_to_internal(model, x_stacked),
+        np.asarray(model.c) @ stacked_to_internal(model, x_stacked),
         [row @ x_stacked],
         rtol=1e-12,
     )
@@ -259,17 +259,17 @@ def test_coregional_rows_are_stacked_variates_first_then_model():
             coregional_variate(1, field_constraints=[{"type": "sum_to_zero"}]),
             coregional_variate(2, field_constraints=[{"type": "sum_to_zero"}]),
         ],
-        constraints=[{"type": "linear", "C": [row.tolist()]}],
+        constraints=[{"type": "linear", "c": [row.tolist()]}],
     )
 
-    C = np.asarray(model.C)
-    assert C.shape == (3, n)
+    c = np.asarray(model.c)
+    assert c.shape == (3, n)
     # Variate 1 field on even slices, variate 2 field on odd slices
-    assert C[0, :ns].sum() == ns and C[0, ns : 2 * ns].sum() == 0
-    assert C[1, :ns].sum() == 0 and C[1, ns : 2 * ns].sum() == ns
+    assert c[0, :ns].sum() == ns and c[0, ns : 2 * ns].sum() == 0
+    assert c[1, :ns].sum() == 0 and c[1, ns : 2 * ns].sum() == ns
     # Fixed effects are the last two columns, variate 1 first
-    np.testing.assert_array_equal(C[2, -2:], [1.0, -1.0])
-    np.testing.assert_array_equal(C[2, :-2], np.zeros(n - 2))
+    np.testing.assert_array_equal(c[2, -2:], [1.0, -1.0])
+    np.testing.assert_array_equal(c[2, :-2], np.zeros(n - 2))
 
 
 def test_coregional_model_rejects_redundant_constraints():
@@ -280,7 +280,7 @@ def test_coregional_model_rejects_redundant_constraints():
     with pytest.raises(ValueError, match="full row rank"):
         coregional_model(
             [coregional_variate(1, field_constraints=[{"type": "sum_to_zero"}]), coregional_variate(2)],
-            constraints=[{"type": "linear", "C": [row.tolist()]}],
+            constraints=[{"type": "linear", "c": [row.tolist()]}],
         )
 
 
@@ -289,7 +289,7 @@ def test_coregional_model_releases_variate_constraints():
 
     coregional_model([constrained, coregional_variate(2)])
 
-    assert constrained.C is None and constrained.e is None
+    assert constrained.c is None and constrained.e is None
 
 
 # --- End to end: DALIA on the spatial coregional example against a dense reference
@@ -315,14 +315,14 @@ def observation_precisions(model):
     return tau
 
 
-def reference_reduced(model, theta_internal, C, e):
-    """f(theta) = -log p(y | theta, Cx = e) - log p(theta) up to a constant, and the
+def reference_reduced(model, theta_internal, c, e):
+    """f(theta) = -log p(y | theta, cx = e) - log p(theta) up to a constant, and the
     constrained posterior mean, both computed densely in the stacked order
     (variate 1 block, variate 2 block, ...), independently of the permutation of
-    the model: Q and a are mapped back to the stacked order and C is given in it.
+    the model: Q and a are mapped back to the stacked order and c is given in it.
 
     The computation is in the coordinates z of the constraint null space,
-    x = x_f + N z with C N = 0 and C x_f = e:
+    x = x_f + N z with c N = 0 and c x_f = e:
     log p(y | theta) = log p(z) + log p(y | z) - log p(z | y) at the posterior mean
     of z, all three unconstrained Gaussians of dimension n - k.
     """
@@ -333,8 +333,8 @@ def reference_reduced(model, theta_internal, C, e):
     y = np.asarray(model.y)
     tau = observation_precisions(model)
 
-    N = scipy.linalg.null_space(C)
-    x_f = C.T @ np.linalg.solve(C @ C.T, e)
+    N = scipy.linalg.null_space(c)
+    x_f = c.T @ np.linalg.solve(c @ c.T, e)
     aTDa = (a.T @ scipy.sparse.diags(tau) @ a).toarray()
     aTDy = a.T @ (tau * y)
 
@@ -366,7 +366,7 @@ def test_dalia_matches_dense_reference_on_constrained_spatial_coregional():
             spatial_variate(1, field_constraints=[{"type": "sum_to_zero"}]),
             spatial_variate(2, field_constraints=[{"type": "sum_to_zero"}]),
         ],
-        constraints=[{"type": "linear", "C": [row.tolist()], "e": [0.7]}],
+        constraints=[{"type": "linear", "c": [row.tolist()], "e": [0.7]}],
     )
     dalia = DALIA(model=model, config=make_dalia_config())
 
@@ -403,7 +403,7 @@ def test_dalia_matches_dense_reference_on_constrained_spatio_temporal_coregional
             coregional_variate(1, field_constraints=[{"type": "sum_to_zero"}]),
             coregional_variate(2),
         ],
-        constraints=[{"type": "linear", "C": [row.tolist()], "e": [0.7]}],
+        constraints=[{"type": "linear", "c": [row.tolist()], "e": [0.7]}],
     )
     dalia = DALIA(model=model, config=make_dalia_config())
 
@@ -449,7 +449,7 @@ def test_minimize_returns_latent_mean_in_stacked_order():
     row[ns], row[2 * ns + 1] = 1.0, -1.0  # intercepts, stacked order
     model = coregional_model(
         [spatial_variate(1), spatial_variate(2)],
-        constraints=[{"type": "linear", "C": [row.tolist()], "e": [0.7]}],
+        constraints=[{"type": "linear", "c": [row.tolist()], "e": [0.7]}],
     )
     config = dalia_config.parse_config(
         {"solver": {"type": "dense"}, "verbosity": 0, "minimize": {"max_iter": 1}}

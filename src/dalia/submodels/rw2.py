@@ -55,5 +55,5 @@ class RW2SubModel(RandomWalkSubModel):
         sum(x) = 0 and sum(s x) = 0."""
         return [
             SumToZeroConstraintConfig(),
-            LinearConstraintConfig(C=[self.locations.tolist()]),
+            LinearConstraintConfig(c=[self.locations.tolist()]),
         ]

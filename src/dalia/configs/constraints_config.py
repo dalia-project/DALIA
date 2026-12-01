@@ -11,7 +11,7 @@ from dalia.__init__ import NDArray, xp
 
 
 class ConstraintConfig(BaseModel, ABC):
-    """Linear constraint C x = e, declared on a submodel (acting on its block of
+    """Linear constraint c x = e, declared on a submodel (acting on its block of
     the latent field) or on the model (acting on the whole latent field)."""
 
     model_config = ConfigDict(extra="forbid")
@@ -20,7 +20,7 @@ class ConstraintConfig(BaseModel, ABC):
 
     @abstractmethod
     def build(self, n: int) -> tuple[NDArray, NDArray]:
-        """Constraint rows C of shape (k, n) and right-hand side e of shape (k,)."""
+        """Constraint rows c of shape (k, n) and right-hand side e of shape (k,)."""
         ...
 
 
@@ -32,56 +32,56 @@ class SumToZeroConstraintConfig(ConstraintConfig):
 
 
 class LinearConstraintConfig(ConstraintConfig):
-    """General constraint C x = e, e defaults to zero. C and e are given inline, or
-    loaded from input_file, a NumPy .npz archive (np.savez) with an array "C" and
+    """General constraint c x = e, e defaults to zero. c and e are given inline, or
+    loaded from input_file, a NumPy .npz archive (np.savez) with an array "c" and
     optionally an array "e"."""
 
-    C: list[list[float]] = None
+    c: list[list[float]] = None
     e: list[float] = None
     input_file: str = None
 
     @model_validator(mode="after")
     def check_shapes(self):
         if self.input_file is not None:
-            if self.C is not None or self.e is not None:
-                raise ValueError("Give C and e either inline or through input_file, not both.")
+            if self.c is not None or self.e is not None:
+                raise ValueError("Give c and e either inline or through input_file, not both.")
             return self
 
-        if not self.C:
-            raise ValueError("C must have at least one row, or give input_file.")
-        if len({len(row) for row in self.C}) != 1:
-            raise ValueError("All rows of C must have the same length.")
-        if self.e is not None and len(self.e) != len(self.C):
+        if not self.c:
+            raise ValueError("c must have at least one row, or give input_file.")
+        if len({len(row) for row in self.c}) != 1:
+            raise ValueError("All rows of c must have the same length.")
+        if self.e is not None and len(self.e) != len(self.c):
             raise ValueError(
-                f"e must have one entry per row of C ({len(self.C)} rows), got {len(self.e)}."
+                f"e must have one entry per row of c ({len(self.c)} rows), got {len(self.e)}."
             )
         return self
 
     def build(self, n: int) -> tuple[NDArray, NDArray]:
-        C = self.C
+        c = self.c
         e = self.e
         if self.input_file is not None:
             data = np.load(self.input_file)
-            if "C" not in data.files:
-                raise ValueError(f"{self.input_file} has no array 'C'.")
-            C = np.atleast_2d(data["C"])
+            if "c" not in data.files:
+                raise ValueError(f"{self.input_file} has no array 'c'.")
+            c = np.atleast_2d(data["c"])
             if "e" in data.files:
                 e = data["e"].reshape(-1)
-                if e.shape[0] != C.shape[0]:
+                if e.shape[0] != c.shape[0]:
                     raise ValueError(
-                        f"e must have one entry per row of C ({C.shape[0]} rows), got {e.shape[0]}."
+                        f"e must have one entry per row of c ({c.shape[0]} rows), got {e.shape[0]}."
                     )
 
-        C = xp.asarray(C, dtype=xp.float64)
-        if C.shape[1] != n:
-            raise ValueError(f"C must have {n} columns, got {C.shape[1]}.")
+        c = xp.asarray(c, dtype=xp.float64)
+        if c.shape[1] != n:
+            raise ValueError(f"c must have {n} columns, got {c.shape[1]}.")
 
         if e is None:
-            e = xp.zeros(C.shape[0], dtype=xp.float64)
+            e = xp.zeros(c.shape[0], dtype=xp.float64)
         else:
             e = xp.asarray(e, dtype=xp.float64)
 
-        return C, e
+        return c, e
 
 
 def parse_config(config: dict | str) -> ConstraintConfig:

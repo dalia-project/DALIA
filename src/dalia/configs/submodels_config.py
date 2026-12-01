@@ -28,7 +28,7 @@ class SubModelConfig(BaseModel, ABC):
     input_dir: str = None
     type: Literal["spatio_temporal", "spatial", "regression", "brainiac", "ar1", "ar2", "rw1", "rw2"] = None
 
-    # Linear constraints C x = e on the latent parameters of this submodel
+    # Linear constraints c x = e on the latent parameters of this submodel
     constraints: list[ConstraintConfig] = []
 
     @abstractmethod

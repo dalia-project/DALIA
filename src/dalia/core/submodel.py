@@ -85,13 +85,13 @@ class SubModel(ABC):
         return wrapper
 
     def construct_constraints(self) -> tuple:
-        """Construct the linear constraints C x = e declared in the config of the
+        """Construct the linear constraints c x = e declared in the config of the
         submodel, on its own latent parameters, preceded by the identifiability
         constraints of the submodel.
 
         Returns
         -------
-        C : NDArray
+        c : NDArray
             Constraint matrix of shape (k, n_latent_parameters), None without constraints.
         e : NDArray
             Right-hand side of shape (k,), None without constraints.
@@ -106,10 +106,10 @@ class SubModel(ABC):
             constraint.build(self.n_latent_parameters) for constraint in constraints
         ]
 
-        C = xp.concatenate([C for C, _ in blocks], axis=0)
+        c = xp.concatenate([c for c, _ in blocks], axis=0)
         e = xp.concatenate([e for _, e in blocks])
 
-        return C, e
+        return c, e
 
     def _construct_identifiability_constraints(self) -> list:
         """Construct the constraints the submodel needs to be identifiable, as a

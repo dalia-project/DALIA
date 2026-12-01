@@ -276,10 +276,10 @@ class CoregionalModel(Model):
             self.a = self.a[:, self.permutation_latent_variables]
             self.x = self.x[self.permutation_latent_variables]
 
-        # --- Linear constraints C x = e from the variates and the coregional model
-        self.C, self.e = self.construct_constraints(constraints)
+        # --- Linear constraints c x = e from the variates and the coregional model
+        self.c, self.e = self.construct_constraints(constraints)
         for model in self.models:
-            model.C = None
+            model.c = None
             model.e = None
 
         # Results are returned in the stacked order (variate 1 block, variate 2 block, ...)
@@ -1077,7 +1077,7 @@ class CoregionalModel(Model):
 
     def construct_constraints(self, constraints: list[ConstraintConfig] = None) -> tuple:
         """Combine the constraints of the variates and of the coregional model into
-        C x = e, in the internal (permuted) order of the latent variables.
+        c x = e, in the internal (permuted) order of the latent variables.
 
         Parameters
         ----------
@@ -1087,7 +1087,7 @@ class CoregionalModel(Model):
 
         Returns
         -------
-        C : NDArray
+        c : NDArray
             Constraint matrix of shape (k, n_latent_parameters), None without constraints.
         e : NDArray
             Right-hand side of shape (k,), None without constraints.
@@ -1098,39 +1098,39 @@ class CoregionalModel(Model):
         parameters; they are placed at the columns of its block in the stacked
         order. The coregional-level constraints are given in the stacked order too.
         The rows are stacked: variates first, in order, then the coregional-level
-        constraints. The columns are then permuted like a and x, so that C x in the
+        constraints. The columns are then permuted like a and x, so that c x in the
         internal order equals the constraint written in the stacked order.
         """
-        C_rows = []
+        c_rows = []
         e_rows = []
 
         for i, model in enumerate(self.models):
-            if model.C is None:
+            if model.c is None:
                 continue
 
-            C = xp.zeros((model.C.shape[0], self.n_latent_parameters), dtype=xp.float64)
-            C[:, self.latent_parameters_idx[i] : self.latent_parameters_idx[i + 1]] = (
-                model.C
+            c = xp.zeros((model.c.shape[0], self.n_latent_parameters), dtype=xp.float64)
+            c[:, self.latent_parameters_idx[i] : self.latent_parameters_idx[i + 1]] = (
+                model.c
             )
 
-            C_rows.append(C)
+            c_rows.append(c)
             e_rows.append(model.e)
 
         for constraint in constraints or []:
-            C, e = constraint.build(self.n_latent_parameters)
-            C_rows.append(C)
+            c, e = constraint.build(self.n_latent_parameters)
+            c_rows.append(c)
             e_rows.append(e)
 
-        if len(C_rows) == 0:
+        if len(c_rows) == 0:
             return None, None
 
-        C = xp.concatenate(C_rows, axis=0)[:, self.permutation_latent_variables]
+        c = xp.concatenate(c_rows, axis=0)[:, self.permutation_latent_variables]
         e = xp.concatenate(e_rows)
 
-        if xp.linalg.matrix_rank(C) < C.shape[0]:
+        if xp.linalg.matrix_rank(c) < c.shape[0]:
             raise ValueError(
-                "The combined constraints C must have full row rank: some constraints "
+                "The combined constraints c must have full row rank: some constraints "
                 "are redundant or conflicting."
             )
 
-        return C, e
+        return c, e

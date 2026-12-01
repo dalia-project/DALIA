@@ -79,11 +79,11 @@ def test_given_constraints_come_after_the_identifiability_ones(tmp_path):
     locations, then the constraints of the config."""
     row = np.zeros((1, N))
     row[0, 0] = 1.0
-    constraints = [{"type": "linear", "C": row.tolist(), "e": [0.5]}]
+    constraints = [{"type": "linear", "c": row.tolist(), "e": [0.5]}]
 
-    C, e = build(tmp_path, locations=S, constraints=constraints).construct_constraints()
+    c, e = build(tmp_path, locations=S, constraints=constraints).construct_constraints()
 
     np.testing.assert_allclose(
-        np.asarray(C), np.vstack([np.ones((1, N)), S, row])
+        np.asarray(c), np.vstack([np.ones((1, N)), S, row])
     )
     np.testing.assert_array_equal(np.asarray(e), np.array([0.0, 0.0, 0.5]))

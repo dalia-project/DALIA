@@ -19,7 +19,7 @@ E_GENERAL = np.array([1.5, -2.0])
 CASES = {
     "none": ([], []),
     "sum_to_zero": ([{"type": "sum_to_zero"}], []),
-    "general": ([], [{"type": "linear", "C": C_GENERAL, "e": E_GENERAL}]),
+    "general": ([], [{"type": "linear", "c": C_GENERAL, "e": E_GENERAL}]),
 }
 
 
@@ -37,15 +37,15 @@ def make_config(solver):
 
 def reference_covariance(model, theta_external, x_star):
     """Dense covariance of the (constrained) Gaussian approximation at theta and x_star:
-    Q_c^-1, minus Q_c^-1 C^T (C Q_c^-1 C^T)^-1 C Q_c^-1 with constraints."""
+    Q_c^-1, minus Q_c^-1 c^T (c Q_c^-1 c^T)^-1 c Q_c^-1 with constraints."""
     model.theta_external = xp.asarray(theta_external)
     model.construct_Q_prior()
     Q_c = model.construct_Q_conditional(model.a @ xp.asarray(x_star)).toarray()
     S = np.linalg.inv(Q_c)
-    if model.C is not None:
-        C = np.asarray(model.C)
-        V = S @ C.T
-        S = S - V @ np.linalg.solve(C @ V, V.T)
+    if model.c is not None:
+        c = np.asarray(model.c)
+        V = S @ c.T
+        S = S - V @ np.linalg.solve(c @ V, V.T)
     return S
 
 
