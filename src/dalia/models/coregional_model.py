@@ -46,7 +46,7 @@ class CoregionalModel(Model):
             Configuration of the coregionalization.
         constraints : list[ConstraintConfig]
             Linear constraints on the whole latent field. Their columns follow the
-            stacked order (variate 1 block, variate 2 block, ...), each block in
+            external order (variate 1 block, variate 2 block, ...), each block in
             the final latent order of its Model; the permutation of the latent
             variables is applied internally.
         """
@@ -282,7 +282,8 @@ class CoregionalModel(Model):
             model.c = None
             model.e = None
 
-        # Results are returned in the stacked order (variate 1 block, variate 2 block, ...)
+        # Results are returned in the external order (variate 1 block, variate 2
+        # block, ...)
         self.inverse_permutation_latent_variables = xp.argsort(
             xp.asarray(self.permutation_latent_variables)
         )
@@ -1083,7 +1084,7 @@ class CoregionalModel(Model):
         ----------
         constraints : list[ConstraintConfig]
             Coregional-level constraints, acting on the whole latent field in the
-            stacked order (variate 1 block, variate 2 block, ...).
+            external order (variate 1 block, variate 2 block, ...).
 
         Returns
         -------
@@ -1095,11 +1096,11 @@ class CoregionalModel(Model):
         Notes
         -----
         Each variate's Model already built its constraints on its own latent
-        parameters; they are placed at the columns of its block in the stacked
-        order. The coregional-level constraints are given in the stacked order too.
+        parameters; they are placed at the columns of its block in the external
+        order. The coregional-level constraints are given in the external order too.
         The rows are stacked: variates first, in order, then the coregional-level
         constraints. The columns are then permuted like a and x, so that c x in the
-        internal order equals the constraint written in the stacked order.
+        internal order equals the constraint written in the external order.
         """
         c_rows = []
         e_rows = []

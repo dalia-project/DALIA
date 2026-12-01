@@ -229,7 +229,7 @@ if __name__ == "__main__":
     print_msg("results['theta']: ", results["theta"])
 
     print_msg("Internal Covariance of theta:\n", results["cov_theta_internal"])
-    # Latent results are in the stacked order:
+    # Latent results are in the external order:
     # [field 1, fixed effects 1, field 2, fixed effects 2, ...]
     print_msg(
         "mean of the fixed effects: ",

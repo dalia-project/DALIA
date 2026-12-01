@@ -412,7 +412,7 @@ class DALIA:
             self.minimization_result: dict = {
                 "theta_internal": copy.deepcopy(self.model.theta_internal),
                 "theta": copy.deepcopy(self.model.theta_external),
-                "x": self.model.latent_to_user_order(self.model.x),
+                "x": self.model.latent_to_external_order(self.model.x),
                 "f": copy.deepcopy(self.f_value),
                 "grad_f": [],
                 "f_values": [],
@@ -472,7 +472,7 @@ class DALIA:
                             "theta_internal": copy.deepcopy(self.model.theta_internal),
                             "theta":
                                 copy.deepcopy(self.model.theta_external),
-                            "x": self.model.latent_to_user_order(self.model.x),
+                            "x": self.model.latent_to_external_order(self.model.x),
                             "f": copy.deepcopy(fun_i),
                             "grad_f": copy.deepcopy(self.gradient_f),
                             "f_values": self.f_values,
@@ -508,7 +508,9 @@ class DALIA:
                             "theta_internal": get_host(self.model.theta_internal),
                             "theta": get_host(
                                 self.model.theta_external),
-                            "x": get_host(self.model.latent_to_user_order(self.model.x)),
+                            "x": get_host(
+                                self.model.latent_to_external_order(self.model.x)
+                            ),
                             "f": copy.deepcopy(fun_i),
                             "grad_f": copy.deepcopy(self.gradient_f),
                             "f_values": copy.deepcopy(self.f_values),
@@ -564,7 +566,7 @@ class DALIA:
             self.minimization_result: dict = {
                 "theta_internal": copy.deepcopy(self.model.theta_internal), #  scipy_result.x, #
                 "theta": copy.deepcopy(self.model.theta_external),
-                "x": self.model.latent_to_user_order(self.model.x),
+                "x": self.model.latent_to_external_order(self.model.x),
                 "f": copy.deepcopy(scipy_result.fun),
                 "grad_f": copy.deepcopy(self.gradient_f),
                 "f_values": copy.deepcopy(self.f_values),
@@ -1311,7 +1313,7 @@ class DALIA:
         marginal_variances = extract_diagonal(marginal_variances_sp)
 
         # The solver still holds the Q_conditional factor after the selected inversion
-        return self.model.latent_to_user_order(
+        return self.model.latent_to_external_order(
             self.update_constrained_variance(
                 variances=marginal_variances, sparsity="bta"
             )

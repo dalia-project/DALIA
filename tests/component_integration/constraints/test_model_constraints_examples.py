@@ -185,10 +185,10 @@ def coregional_model(models, constraints=()):
     )
 
 
-def stacked_to_internal(model, x_stacked):
+def external_to_internal(model, x_external):
     """x in the internal (permuted) order of a CoregionalModel from x in the
-    stacked order (variate 1 block, variate 2 block, ...)."""
-    return x_stacked[np.asarray(model.permutation_latent_variables)]
+    external order (variate 1 block, variate 2 block, ...)."""
+    return x_external[np.asarray(model.permutation_latent_variables)]
 
 
 def test_coregional_variate_constraint_follows_spatio_temporal_permutation():
@@ -224,8 +224,8 @@ def test_coregional_variate_constraint_follows_spatial_permutation():
     np.testing.assert_array_equal(c[0], expected)
 
 
-def test_coregional_level_constraint_is_given_in_stacked_order():
-    """A constraint declared on the CoregionalModel has its columns in the stacked
+def test_coregional_level_constraint_is_given_in_external_order():
+    """A constraint declared on the CoregionalModel has its columns in the external
     order; the model permutes them so that c x is the same in both orders."""
     n = 2 * 354 * 12 + 2
     rng = np.random.default_rng(3)
@@ -237,10 +237,10 @@ def test_coregional_level_constraint_is_given_in_stacked_order():
         constraints=[{"type": "linear", "c": [row.tolist()], "e": [e]}],
     )
 
-    x_stacked = rng.normal(size=n)
+    x_external = rng.normal(size=n)
     np.testing.assert_allclose(
-        np.asarray(model.c) @ stacked_to_internal(model, x_stacked),
-        [row @ x_stacked],
+        np.asarray(model.c) @ external_to_internal(model, x_external),
+        [row @ x_external],
         rtol=1e-12,
     )
     np.testing.assert_array_equal(np.asarray(model.e), [e])
@@ -251,8 +251,8 @@ def test_coregional_rows_are_stacked_variates_first_then_model():
     n = 2 * 354 * 12 + 2
     ns, nt = 354, 12
     row = np.zeros(n)
-    row[ns * nt] = 1.0  # intercept of variate 1, stacked order
-    row[2 * ns * nt + 1] = -1.0  # intercept of variate 2, stacked order
+    row[ns * nt] = 1.0  # intercept of variate 1, external order
+    row[2 * ns * nt + 1] = -1.0  # intercept of variate 2, external order
 
     model = coregional_model(
         [
@@ -317,9 +317,9 @@ def observation_precisions(model):
 
 def reference_reduced(model, theta_internal, c, e):
     """f(theta) = -log p(y | theta, cx = e) - log p(theta) up to a constant, and the
-    constrained posterior mean, both computed densely in the stacked order
+    constrained posterior mean, both computed densely in the external order
     (variate 1 block, variate 2 block, ...), independently of the permutation of
-    the model: Q and a are mapped back to the stacked order and c is given in it.
+    the model: Q and a are mapped back to the external order and c is given in it.
 
     The computation is in the coordinates z of the constraint null space,
     x = x_f + N z with c N = 0 and c x_f = e:
@@ -327,9 +327,9 @@ def reference_reduced(model, theta_internal, c, e):
     of z, all three unconstrained Gaussians of dimension n - k.
     """
     model.theta_internal = xp.asarray(theta_internal)
-    to_stacked = np.argsort(np.asarray(model.permutation_latent_variables))
-    Q = np.asarray(model.construct_Q_prior().toarray())[to_stacked][:, to_stacked]
-    a = scipy.sparse.csr_matrix(model.a)[:, to_stacked]
+    to_external = np.argsort(np.asarray(model.permutation_latent_variables))
+    Q = np.asarray(model.construct_Q_prior().toarray())[to_external][:, to_external]
+    a = scipy.sparse.csr_matrix(model.a)[:, to_external]
     y = np.asarray(model.y)
     tau = observation_precisions(model)
 
@@ -357,10 +357,10 @@ def reference_reduced(model, theta_internal, c, e):
 def test_dalia_matches_dense_reference_on_constrained_spatial_coregional():
     """Sum-to-zero on both fields and a coregional-level row tying the intercepts,
     with e != 0: f(theta) differences and the constrained mean match a reference
-    written in the stacked order."""
+    written in the external order."""
     ns = 1818
     row = np.zeros(2 * ns + 2)
-    row[ns], row[2 * ns + 1] = 1.0, -1.0  # intercepts, stacked order
+    row[ns], row[2 * ns + 1] = 1.0, -1.0  # intercepts, external order
     model = coregional_model(
         [
             spatial_variate(1, field_constraints=[{"type": "sum_to_zero"}]),
@@ -370,24 +370,26 @@ def test_dalia_matches_dense_reference_on_constrained_spatial_coregional():
     )
     dalia = DALIA(model=model, config=make_dalia_config())
 
-    # The same constraints, written by hand in the stacked order
-    C_stacked = np.zeros((3, 2 * ns + 2))
-    C_stacked[0, :ns] = 1.0
-    C_stacked[1, ns + 1 : 2 * ns + 1] = 1.0
-    C_stacked[2] = row
+    # The same constraints, written by hand in the external order
+    c_external = np.zeros((3, 2 * ns + 2))
+    c_external[0, :ns] = 1.0
+    c_external[1, ns + 1 : 2 * ns + 1] = 1.0
+    c_external[2] = row
     e = np.array([0.0, 0.0, 0.7])
 
     theta_0 = np.asarray(model.theta_internal)
     thetas = [theta_0, theta_0 + 0.3, theta_0 - 0.2]
 
     f = [float(dalia._evaluate_f(xp.asarray(theta))) for theta in thetas]
-    to_stacked = np.argsort(np.asarray(model.permutation_latent_variables))
-    x_dalia = np.asarray(model.x)[to_stacked]  # constrained mean at thetas[-1]
-    f_ref, x_ref = zip(*[reference_reduced(model, theta, C_stacked, e) for theta in thetas])
+    to_external = np.argsort(np.asarray(model.permutation_latent_variables))
+    x_dalia = np.asarray(model.x)[to_external]  # constrained mean at thetas[-1]
+    f_ref, x_ref = zip(
+        *[reference_reduced(model, theta, c_external, e) for theta in thetas]
+    )
 
     np.testing.assert_allclose(np.diff(f), np.diff(f_ref), rtol=1e-8)
     np.testing.assert_allclose(x_dalia, x_ref[-1], rtol=1e-8, atol=1e-10)
-    np.testing.assert_allclose(C_stacked @ x_dalia, e, atol=1e-10)
+    np.testing.assert_allclose(c_external @ x_dalia, e, atol=1e-10)
 
 
 def test_dalia_matches_dense_reference_on_constrained_spatio_temporal_coregional():
@@ -397,7 +399,7 @@ def test_dalia_matches_dense_reference_on_constrained_spatio_temporal_coregional
     ns, nt = 354, 12
     n = 2 * ns * nt + 2
     row = np.zeros(n)
-    row[ns * nt], row[n - 1] = 1.0, -1.0  # intercepts, stacked order
+    row[ns * nt], row[n - 1] = 1.0, -1.0  # intercepts, external order
     model = coregional_model(
         [
             coregional_variate(1, field_constraints=[{"type": "sum_to_zero"}]),
@@ -407,25 +409,27 @@ def test_dalia_matches_dense_reference_on_constrained_spatio_temporal_coregional
     )
     dalia = DALIA(model=model, config=make_dalia_config())
 
-    C_stacked = np.zeros((2, n))
-    C_stacked[0, : ns * nt] = 1.0
-    C_stacked[1] = row
+    c_external = np.zeros((2, n))
+    c_external[0, : ns * nt] = 1.0
+    c_external[1] = row
     e = np.array([0.0, 0.7])
 
     theta_0 = np.asarray(model.theta_internal)
     thetas = [theta_0, theta_0 + 0.3]
 
     f = [float(dalia._evaluate_f(xp.asarray(theta))) for theta in thetas]
-    to_stacked = np.argsort(np.asarray(model.permutation_latent_variables))
-    x_dalia = np.asarray(model.x)[to_stacked]  # constrained mean at thetas[-1]
-    f_ref, x_ref = zip(*[reference_reduced(model, theta, C_stacked, e) for theta in thetas])
+    to_external = np.argsort(np.asarray(model.permutation_latent_variables))
+    x_dalia = np.asarray(model.x)[to_external]  # constrained mean at thetas[-1]
+    f_ref, x_ref = zip(
+        *[reference_reduced(model, theta, c_external, e) for theta in thetas]
+    )
 
     np.testing.assert_allclose(np.diff(f), np.diff(f_ref), rtol=1e-8)
     np.testing.assert_allclose(x_dalia, x_ref[-1], rtol=1e-8, atol=1e-10)
-    np.testing.assert_allclose(C_stacked @ x_dalia, e, atol=1e-10)
+    np.testing.assert_allclose(c_external @ x_dalia, e, atol=1e-10)
 
 
-# --- Latent results cross the public boundary in the stacked order
+# --- Latent results cross the public boundary in the external order
 
 
 def test_coregional_inverse_permutation_undoes_the_latent_permutation():
@@ -433,20 +437,21 @@ def test_coregional_inverse_permutation_undoes_the_latent_permutation():
         coregional_model([spatial_variate(1), spatial_variate(2)]),
         coregional_model([coregional_variate(1), coregional_variate(2)]),
     ):
-        x_stacked = np.arange(model.n_latent_parameters, dtype=float)
-        x_internal = stacked_to_internal(model, x_stacked)
+        x_external = np.arange(model.n_latent_parameters, dtype=float)
+        x_internal = external_to_internal(model, x_external)
 
         np.testing.assert_array_equal(
-            x_internal[np.asarray(model.inverse_permutation_latent_variables)], x_stacked
+            x_internal[np.asarray(model.inverse_permutation_latent_variables)],
+            x_external,
         )
 
 
-def test_minimize_returns_latent_mean_in_stacked_order():
-    """The row tying the two intercepts is written in the stacked order: the
+def test_minimize_returns_latent_mean_in_external_order():
+    """The row tying the two intercepts is written in the external order: the
     returned mean satisfies it as written, without any reordering by the caller."""
     ns = 1818
     row = np.zeros(2 * ns + 2)
-    row[ns], row[2 * ns + 1] = 1.0, -1.0  # intercepts, stacked order
+    row[ns], row[2 * ns + 1] = 1.0, -1.0  # intercepts, external order
     model = coregional_model(
         [spatial_variate(1), spatial_variate(2)],
         constraints=[{"type": "linear", "c": [row.tolist()], "e": [0.7]}],
@@ -458,32 +463,32 @@ def test_minimize_returns_latent_mean_in_stacked_order():
     x = np.asarray(DALIA(model=model, config=config).minimize()["x"])
 
     np.testing.assert_allclose(row @ x, 0.7, atol=1e-10)
-    np.testing.assert_array_equal(stacked_to_internal(model, x), np.asarray(model.x))
+    np.testing.assert_array_equal(external_to_internal(model, x), np.asarray(model.x))
 
 
-def test_marginal_variances_latent_take_and_return_stacked_order():
+def test_marginal_variances_latent_take_and_return_external_order():
     model = coregional_model([coregional_variate(1), coregional_variate(2)])
     dalia = DALIA(model=model, config=make_dalia_config())
-    x_stacked = np.linspace(-1.0, 1.0, model.n_latent_parameters)
+    x_external = np.linspace(-1.0, 1.0, model.n_latent_parameters)
 
     variances = np.asarray(
         dalia.get_marginal_variances_latent_parameters(
-            model.theta_external.copy(), xp.asarray(x_stacked)
+            model.theta_external.copy(), xp.asarray(x_external)
         )
     )
 
     np.testing.assert_array_equal(
-        np.asarray(model.x), stacked_to_internal(model, x_stacked)
+        np.asarray(model.x), external_to_internal(model, x_external)
     )
     Q_conditional = model.construct_Q_conditional(model.a @ model.x)
     variances_internal = np.diag(np.linalg.inv(np.asarray(Q_conditional.toarray())))
-    to_stacked = np.argsort(np.asarray(model.permutation_latent_variables))
-    np.testing.assert_allclose(variances, variances_internal[to_stacked], rtol=1e-8)
+    to_external = np.argsort(np.asarray(model.permutation_latent_variables))
+    np.testing.assert_allclose(variances, variances_internal[to_external], rtol=1e-8)
 
 
-def test_marginal_variances_latent_of_the_stored_mean_are_in_stacked_order():
+def test_marginal_variances_latent_of_the_stored_mean_are_in_external_order():
     """Without arguments the stored (internal) mean is used as it is; the variances
-    still come back in the stacked order."""
+    still come back in the external order."""
     model = coregional_model([spatial_variate(1), spatial_variate(2)])
     dalia = DALIA(model=model, config=make_dalia_config())
     x_internal = np.linspace(-1.0, 1.0, model.n_latent_parameters)
@@ -494,19 +499,19 @@ def test_marginal_variances_latent_of_the_stored_mean_are_in_stacked_order():
     np.testing.assert_array_equal(np.asarray(model.x), x_internal)
     Q_conditional = model.construct_Q_conditional(model.a @ model.x)
     variances_internal = np.diag(np.linalg.inv(np.asarray(Q_conditional.toarray())))
-    to_stacked = np.argsort(np.asarray(model.permutation_latent_variables))
-    np.testing.assert_allclose(variances, variances_internal[to_stacked], rtol=1e-8)
+    to_external = np.argsort(np.asarray(model.permutation_latent_variables))
+    np.testing.assert_allclose(variances, variances_internal[to_external], rtol=1e-8)
 
 
-def test_marginal_variances_observations_take_latent_mean_in_stacked_order():
+def test_marginal_variances_observations_take_latent_mean_in_external_order():
     model = coregional_model([spatial_variate(1), spatial_variate(2)])
     dalia = DALIA(model=model, config=make_dalia_config())
-    x_stacked = np.linspace(-1.0, 1.0, model.n_latent_parameters)
+    x_external = np.linspace(-1.0, 1.0, model.n_latent_parameters)
 
     dalia.get_marginal_variances_observations(
-        model.theta_external.copy(), xp.asarray(x_stacked)
+        model.theta_external.copy(), xp.asarray(x_external)
     )
 
     np.testing.assert_array_equal(
-        np.asarray(model.x), stacked_to_internal(model, x_stacked)
+        np.asarray(model.x), external_to_internal(model, x_external)
     )

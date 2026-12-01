@@ -169,7 +169,7 @@ if __name__ == "__main__":
     print_msg("results['theta']: ", results["theta"])
 
     print_msg("Internal Covariance of theta:\n", results["cov_theta_internal"])
-    # Latent results are in the stacked order:
+    # Latent results are in the external order:
     # [field 1, fixed effects 1, field 2, fixed effects 2, ...]
     print_msg(
         "mean of the fixed effects: ",
@@ -190,7 +190,7 @@ if __name__ == "__main__":
 
     x_ref = np.load(f"{BASE_DIR}/inputs_nv{nv}_ns{ns}_nt{nt}_nb{nb}/reference_outputs/x_ref.npy")
     # x_ref is stored as [field 1, ..., field nv, fixed effects 1, ..., fixed effects nv];
-    # the results are in the stacked order [field 1, fixed effects 1, field 2, ...]
+    # the results are in the external order [field 1, fixed effects 1, field 2, ...]
     x_ref = np.hstack(
         [x_ref[: nv * ns].reshape(nv, ns), x_ref[nv * ns :].reshape(nv, -1)]
     ).ravel()
