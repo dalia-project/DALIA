@@ -97,7 +97,7 @@ class DALIA:
                 min_group_size=min_solver_size * min_q_parallel,
             )
             self.world_size = self.comm_world.size
-            
+
             self.qeval_world, self.comm_qeval, self.color_qeval = smartsplit(
                 comm=self.comm_feval,
                 n_parallelizable_evaluations=self.n_qeval,
@@ -160,7 +160,7 @@ class DALIA:
                     raise ValueError(
                         f"Not enough diagonal blocks ({n_diag_blocks}) to use the distributed solver with {n_processes_solver} processes."
                     )
-                
+
                 self.nccl_comm = None
                 if backend_flags["nccl_avail"]:
                     # --- Initialize NCCL communicator
@@ -209,13 +209,13 @@ class DALIA:
         self.objective_function_time: ArrayLike = []
         self.solver_time: ArrayLike = []
         self.construction_time: ArrayLike = []
-        
+
         # --- Timers
         self.t_construction_qprior = 0.0
         self.t_construction_qconditional = 0.0
         self.solver.t_cholesky = 0.0
         self.solver.t_solve = 0.0
-        
+
         self._print_init()
 
         logging.info("DALIA initialized.")
@@ -285,8 +285,6 @@ class DALIA:
         str_representation += "\n" + boxify(memory_usage_table)
 
         print_msg(str_representation, flush=True)
-        
-
 
     def run(self) -> dict:
         """Run the DALIA"""
@@ -626,6 +624,7 @@ class DALIA:
         """
         self.model.theta[:] = theta_i
         f_theta = xp.zeros(1, dtype=xp.float64)
+        tic_evaluate_f = time.perf_counter()
 
         # --- Optimize x and evaluate the conditional of the latent parameters
         if self.model.is_likelihood_gaussian():
@@ -741,6 +740,11 @@ class DALIA:
             comm=self.comm_feval,
         )
         synchronize(comm=self.comm_feval)
+
+        toc_evaluate_f = time.perf_counter()
+        print_msg(
+            f"rank {comm_rank}| time: {toc_evaluate_f - tic_evaluate_f:.2f}s | f(theta) = {f_theta[0]:.6f} | theta = {get_host(theta_i)}"
+        )
 
         return f_theta[0]
 
@@ -930,7 +934,7 @@ class DALIA:
         self.model.x[:] = x_star
 
         eta = self.model.a @ self.model.x
-        
+
         self.model.construct_Q_conditional(eta)
         self.solver.cholesky(self.model.Q_conditional, sparsity="bta")
         self.solver.selected_inversion(sparsity="bta")
@@ -949,7 +953,7 @@ class DALIA:
             raise ValueError(
                 "BOTH or NEITHER theta and x_star must be provided to compute the marginal variances."
             )
-            
+
         # check order x_star ... -> potentially need to reorder marginal variances
         self._compute_covariance_latent_parameters(theta, x_star)
 
