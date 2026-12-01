@@ -1,11 +1,7 @@
 # Copyright 2024-2025 DALIA authors. All rights reserved.
-from tabulate import tabulate
-
 from dalia import sp, xp
 from dalia.configs.constraints_config import SumToZeroConstraintConfig
-from dalia.configs.submodels_config import RW1SubModelConfig
 from dalia.submodels.random_walk import RandomWalkSubModel
-from dalia.utils import add_str_header
 
 
 class RW1SubModel(RandomWalkSubModel):
@@ -30,21 +26,7 @@ class RW1SubModel(RandomWalkSubModel):
     """
 
     intrinsic: bool = True
-
-    def __init__(
-        self,
-        config: RW1SubModelConfig,
-    ) -> None:
-        """Initializes the model."""
-        super().__init__(config)
-
-        n = self.n_latent_parameters
-        if n < 2:
-            raise ValueError(
-                f"RW1 submodel requires at least 2 latent parameters, got {n}."
-            )
-
-        self.load_locations()
+    order: int = 1
 
     def construct_Q_prior(self, **kwargs) -> sp.sparse.coo_matrix:
         """Construct the prior precision matrix Q = tau * R."""
@@ -71,30 +53,3 @@ class RW1SubModel(RandomWalkSubModel):
         """The null space of R is the constant vector, so the prior does not
         determine the level of the field: sum(x) = 0."""
         return [SumToZeroConstraintConfig()]
-
-    def __str__(self) -> str:
-        """String representation of the submodel."""
-        str_representation = ""
-
-        # --- Make the Submodel table ---
-        values = [
-            ["Submodel Type", self.submodel_type],
-            ["Number of Latent Parameters", self.n_latent_parameters],
-            ["tau", f"{self.config.tau:.3f}"],
-            ["Diagonal", f"{self.config.diagonal:.1e}"],
-            ["Locations", "regular grid" if self.regular_grid else "irregular"],
-        ]
-        submodel_table = tabulate(
-            values,
-            tablefmt="fancy_grid",
-            colalign=("left", "center"),
-        )
-
-        # Add the header title
-        submodel_table = add_str_header(
-            title=self.submodel_type.replace("_", " ").title(),
-            table=submodel_table,
-        )
-        str_representation += submodel_table
-
-        return str_representation

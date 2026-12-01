@@ -1,15 +1,38 @@
 # Copyright 2024-2025 DALIA authors. All rights reserved.
 
 import numpy as np
+from tabulate import tabulate
 
 from dalia import NDArray, xp
+from dalia.configs.submodels_config import SubModelConfig
 from dalia.core.submodel import SubModel
+from dalia.utils import add_str_header
 
 
 class RandomWalkSubModel(SubModel):
-    """Base class of the random walk submodels (RW1, RW2): a random walk lives
-    on one-dimensional locations s_1 < ... < s_n, one per latent parameter.
+    """Base class of the random walk submodels (RW1, RW2): a random walk of
+    order `order` lives on one-dimensional locations s_1 < ... < s_n, one per
+    latent parameter, and needs at least `order` + 1 of them.
     """
+
+    # Order of the random walk, set by each subclass
+    order: int
+
+    def __init__(
+        self,
+        config: SubModelConfig,
+    ) -> None:
+        """Initializes the model."""
+        super().__init__(config)
+
+        n = self.n_latent_parameters
+        if n < self.order + 1:
+            raise ValueError(
+                f"RW{self.order} submodel requires at least {self.order + 1} "
+                f"latent parameters, got {n}."
+            )
+
+        self.load_locations()
 
     def load_locations(self) -> NDArray:
         """Load the locations of the latent parameters from `locations.npy` in
@@ -38,3 +61,30 @@ class RandomWalkSubModel(SubModel):
             )
 
         return self.locations
+
+    def __str__(self) -> str:
+        """String representation of the submodel."""
+        str_representation = ""
+
+        # --- Make the Submodel table ---
+        values = [
+            ["Submodel Type", self.submodel_type],
+            ["Number of Latent Parameters", self.n_latent_parameters],
+            ["tau", f"{self.config.tau:.3f}"],
+            ["Diagonal", f"{self.config.diagonal:.1e}"],
+            ["Locations", "regular grid" if self.regular_grid else "irregular"],
+        ]
+        submodel_table = tabulate(
+            values,
+            tablefmt="fancy_grid",
+            colalign=("left", "center"),
+        )
+
+        # Add the header title
+        submodel_table = add_str_header(
+            title=self.submodel_type.replace("_", " ").title(),
+            table=submodel_table,
+        )
+        str_representation += submodel_table
+
+        return str_representation
