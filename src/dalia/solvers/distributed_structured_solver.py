@@ -7,8 +7,16 @@ import time
 from dalia import NDArray, backend_flags, sp, xp, xp_host
 from dalia.configs.dalia_config import SolverConfig
 from dalia.core.solver import Solver
-from dalia.kernels.blockmapping import compute_block_slice, compute_block_sort_index
+from dalia.kernels.blockmapping import (
+    compute_block_slice,
+    compute_block_slice_cpu,
+    compute_block_sort_index,
+    compute_block_sort_index_cpu,
+)
 from dalia.utils import allgather, allreduce, print_msg, synchronize
+
+# Set to True to run the original CPU mapping and check exact equality.
+CHECK_CPU_MAPPING = True
 
 if backend_flags["mpi_avail"]:
     from mpi4py import MPI
@@ -173,6 +181,7 @@ class DistSerinvSolver(Solver):
         # Initialize the caching strategy
         self.bta_cache_block_sort_index = None
         self.bt_cache_block_sort_index = None
+        self.cpu_block_mapping = {"bt": None, "bta": None}
 
         # Solver Metrics
         self.total_bytes: int = 0
@@ -352,10 +361,12 @@ class DistSerinvSolver(Solver):
         """Map sp.spmatrix to BT or BTA."""
         self.A_diagonal_blocks[:] = 0.0
         self.A_lower_diagonal_blocks[:] = 0.0
-        self.A_arrow_bottom_blocks[:] = 0.0
-        self.A_arrow_tip_block[:] = 0.0
+        if self.A_arrow_bottom_blocks is not None:
+            self.A_arrow_bottom_blocks[:] = 0.0
+        if self.A_arrow_tip_block is not None:
+            self.A_arrow_tip_block[:] = 0.0
 
-        if xp.__name__ == "cupy" and sparsity == "bta":
+        if xp.__name__ == "cupy":
             if sparsity == "bta":
                 self._spmatrix_to_bta(A)
             elif sparsity == "bt":
@@ -365,52 +376,190 @@ class DistSerinvSolver(Solver):
                     f"Unknown sparsity pattern: {sparsity}. Use 'bt' or 'bta'."
                 )
         else:
-            A_csc = sp.sparse.csc_matrix(A)
+            mapping_setup = self.cpu_block_mapping[sparsity] is None
+            tic = time.perf_counter()
+            self.spmatrix_to_bt_bta_cpu(A, sparsity)
+            cpu_seconds = time.perf_counter() - tic
 
-            n_idx = xp.array([0] + self.n_locals)
-            start_idx = int(xp.cumsum(n_idx)[self.rank])
-            end_idx = int(xp.cumsum(n_idx)[self.rank + 1])
-            for i_A in range(start_idx, end_idx):
-                i_S = i_A - start_idx
+            phase = "mapping setup/JIT included" if mapping_setup else "mapping reused"
+            if not CHECK_CPU_MAPPING:
+                return
+
+            # Temporary reference check; copies and comparison are not timed.
+            blocks = (
+                self.A_diagonal_blocks,
+                self.A_lower_diagonal_blocks,
+                self.A_arrow_bottom_blocks if sparsity == "bta" else None,
+                self.A_arrow_tip_block if sparsity == "bta" else None,
+            )
+            A_blocks = tuple(
+                block.copy() if block is not None else None for block in blocks
+            )
+            for block in blocks:
+                if block is not None:
+                    block.fill(0.0)
+
+            tic = time.perf_counter()
+            self._spmatrix_to_structured_cpu_reference(A, sparsity)
+            reference_seconds = time.perf_counter() - tic
+
+            A_blocks_reference = tuple(
+                block.copy() if block is not None else None for block in blocks
+            )
+            # Leave the optimized result in the solver's existing arrays.
+            for block, block_cpu in zip(blocks, A_blocks):
+                if block is not None:
+                    block[:] = block_cpu
+
+            for name, block_reference, block_cpu in zip(
+                (
+                    "A_diagonal_blocks",
+                    "A_lower_diagonal_blocks",
+                    "A_arrow_bottom_blocks",
+                    "A_arrow_tip_block",
+                ),
+                A_blocks_reference,
+                A_blocks,
+            ):
+                if block_reference is not None and not xp_host.array_equal(
+                    block_reference, block_cpu
+                ):
+                    raise AssertionError(
+                        f"CPU mapping mismatch in {name} on rank {self.rank}"
+                    )
+
+            print_msg(
+                f"CPU mapping ({sparsity}, {phase}): "
+                f"cpu={cpu_seconds:.6f} s, "
+                f"reference={reference_seconds:.6f} s; blocks exactly equal"
+            )
+
+    def _spmatrix_to_structured_cpu_reference(
+        self,
+        A: sp.sparse.spmatrix,
+        sparsity: str,
+    ) -> None:
+        """Map into zeroed local blocks using the original CPU implementation."""
+        A_csc = sp.sparse.csc_matrix(A)
+
+        n_idx = xp.array([0] + self.n_locals)
+        start_idx = int(xp.cumsum(n_idx)[self.rank])
+        end_idx = int(xp.cumsum(n_idx)[self.rank + 1])
+        for i_A in range(start_idx, end_idx):
+            i_S = i_A - start_idx
+            block_slice = A_csc[
+                i_A * self.diagonal_blocksize : (i_A + 1) * self.diagonal_blocksize,
+                i_A * self.diagonal_blocksize : (i_A + 1) * self.diagonal_blocksize,
+            ].tocoo()
+            self.A_diagonal_blocks[i_S][
+                block_slice.row, block_slice.col
+            ] = block_slice.data
+
+            if i_A < self.n_diag_blocks - 1:
                 block_slice = A_csc[
-                    i_A * self.diagonal_blocksize : (i_A + 1) * self.diagonal_blocksize,
-                    i_A * self.diagonal_blocksize : (i_A + 1) * self.diagonal_blocksize,
+                    (i_A + 1)
+                    * self.diagonal_blocksize : (i_A + 2)
+                    * self.diagonal_blocksize,
+                    i_A
+                    * self.diagonal_blocksize : (i_A + 1)
+                    * self.diagonal_blocksize,
                 ].tocoo()
-                self.A_diagonal_blocks[i_S][
+                self.A_lower_diagonal_blocks[i_S][
                     block_slice.row, block_slice.col
                 ] = block_slice.data
-
-                if i_A < self.n_diag_blocks - 1:
-                    block_slice = A_csc[
-                        (i_A + 1)
-                        * self.diagonal_blocksize : (i_A + 2)
-                        * self.diagonal_blocksize,
-                        i_A
-                        * self.diagonal_blocksize : (i_A + 1)
-                        * self.diagonal_blocksize,
-                    ].tocoo()
-                    self.A_lower_diagonal_blocks[i_S][
-                        block_slice.row, block_slice.col
-                    ] = block_slice.data
-
-                if sparsity == "bta":
-                    block_slice = A_csc[
-                        -self.arrowhead_blocksize :,
-                        i_A
-                        * self.diagonal_blocksize : (i_A + 1)
-                        * self.diagonal_blocksize,
-                    ].tocoo()
-                    self.A_arrow_bottom_blocks[i_S][
-                        block_slice.row, block_slice.col
-                    ] = block_slice.data
 
             if sparsity == "bta":
                 block_slice = A_csc[
-                    -self.arrowhead_blocksize :, -self.arrowhead_blocksize :
+                    -self.arrowhead_blocksize :,
+                    i_A
+                    * self.diagonal_blocksize : (i_A + 1)
+                    * self.diagonal_blocksize,
                 ].tocoo()
-                self.A_arrow_tip_block[
+                self.A_arrow_bottom_blocks[i_S][
                     block_slice.row, block_slice.col
                 ] = block_slice.data
+
+        if sparsity == "bta":
+            block_slice = A_csc[
+                -self.arrowhead_blocksize :, -self.arrowhead_blocksize :
+            ].tocoo()
+            self.A_arrow_tip_block[
+                block_slice.row, block_slice.col
+            ] = block_slice.data
+
+    def spmatrix_to_bt_bta_cpu(
+        self,
+        A: sp.sparse.spmatrix,
+        sparsity: str,
+    ) -> None:
+        """Map sparse values into this rank's zeroed CPU BT or BTA blocks.
+
+        The COO coordinates and entry ordering, and the destination array
+        allocations, must remain unchanged while the cache is reused.
+        """
+        mapping = self.cpu_block_mapping[sparsity]
+        arrow_bottom_blocks = self.A_arrow_bottom_blocks if sparsity == "bta" else None
+        arrow_tip_block = self.A_arrow_tip_block if sparsity == "bta" else None
+        coo = sp.sparse.coo_matrix(A)
+
+        if mapping is None:
+            tic = time.perf_counter()
+            block_sizes = xp_host.full(
+                self.n_diag_blocks, self.diagonal_blocksize, dtype=xp_host.int64
+            )
+            if arrow_bottom_blocks is not None:
+                block_sizes = xp_host.append(block_sizes, arrow_tip_block.shape[0])
+
+            block_sort_index = compute_block_sort_index_cpu(
+                coo.row, coo.col, block_sizes
+            )
+            block_offsets = xp_host.empty(block_sizes.size + 1, dtype=xp_host.int64)
+            block_offsets[0] = 0
+            block_offsets[1:] = xp_host.cumsum(block_sizes)
+            rows = coo.row[block_sort_index]
+            cols = coo.col[block_sort_index]
+
+            start_idx = sum(self.n_locals[: self.rank])
+            end_idx = start_idx + self.n_locals[self.rank]
+            block_specs = []
+            for i_A in range(start_idx, end_idx):
+                i_S = i_A - start_idx
+                block_specs.append((self.A_diagonal_blocks[i_S], i_A, i_A))
+                if i_A < self.n_diag_blocks - 1:
+                    block_specs.append(
+                        (self.A_lower_diagonal_blocks[i_S], i_A + 1, i_A)
+                    )
+                if arrow_bottom_blocks is not None:
+                    block_specs.append(
+                        (arrow_bottom_blocks[i_S], self.n_diag_blocks, i_A)
+                    )
+            if arrow_tip_block is not None:
+                block_specs.append(
+                    (arrow_tip_block, self.n_diag_blocks, self.n_diag_blocks)
+                )
+
+            block_mapping = []
+            for destination, block_row, block_col in block_specs:
+                inds = compute_block_slice_cpu(
+                    rows, cols, block_offsets, block_row, block_col
+                )
+                slice_idx = (
+                    slice(int(inds[0]), int(inds[-1]) + 1) if inds.size else slice(0, 0)
+                )
+                block_rows = rows[slice_idx] - block_offsets[block_row]
+                block_cols = cols[slice_idx] - block_offsets[block_col]
+                block_mapping.append((destination, block_rows, block_cols, slice_idx))
+            mapping = (block_sort_index, block_mapping)
+            print_msg(
+                f"Distributed CPU mapping ({sparsity}, mapping setup/JIT included): "
+                f"{time.perf_counter() - tic:.6f} s"
+            )
+
+        block_sort_index, block_mapping = mapping
+        data = coo.data[block_sort_index]
+        for destination, block_rows, block_cols, slice_idx in block_mapping:
+            destination[block_rows, block_cols] = data[slice_idx]
+        self.cpu_block_mapping[sparsity] = mapping
 
     def _spmatrix_to_bta(
         self,

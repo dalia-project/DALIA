@@ -21,6 +21,7 @@ requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.23.2",
     "scipy",
+    "numba",
     "matplotlib",
     "pydantic",
     "pytest",

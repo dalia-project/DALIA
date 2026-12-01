@@ -1,6 +1,7 @@
 # Copyright 2024-2025 DALIA authors. All rights reserved.
 
 import numpy as host_xp
+from numba import njit
 
 from dalia import backend_flags, xp
 
@@ -167,3 +168,72 @@ def compute_block_slice(
     # NOTE: this copies back to the host
     # return int(inds[0]), int(inds[-1] + 1)
     return inds
+
+
+@njit(cache=True)
+def compute_block_sort_index_cpu(coo_rows, coo_cols, block_sizes):
+    """Compute a stable CPU ordering by block row and block column.
+
+    Parameters
+    ----------
+    coo_rows, coo_cols : numpy.ndarray
+        Sparse entry coordinates.
+    block_sizes : numpy.ndarray
+        Sizes of the square blocks along the diagonal.
+
+    Returns
+    -------
+    numpy.ndarray
+        Permutation grouping entries by block, preserving within-block order.
+    """
+    block_offsets = host_xp.empty(block_sizes.size + 1, dtype=host_xp.int64)
+    block_offsets[0] = 0
+    for i in range(block_sizes.size):
+        block_offsets[i + 1] = block_offsets[i] + block_sizes[i]
+
+    block_ids = host_xp.empty(coo_rows.size, dtype=host_xp.int64)
+    for i in range(coo_rows.size):
+        block_row = host_xp.searchsorted(block_offsets, coo_rows[i], side="right") - 1
+        block_col = host_xp.searchsorted(block_offsets, coo_cols[i], side="right") - 1
+        block_ids[i] = block_row * block_sizes.size + block_col
+
+    return host_xp.argsort(block_ids, kind="mergesort")
+
+
+@njit(cache=True)
+def compute_block_slice_cpu(rows, cols, block_offsets, block_row, block_col):
+    """Find a block's contiguous entry indices in block-sorted COO data.
+
+    Parameters
+    ----------
+    rows, cols : numpy.ndarray
+        Block-sorted sparse entry coordinates.
+    block_offsets : numpy.ndarray
+        Cumulative block boundaries.
+    block_row, block_col : int
+        Position of the requested block.
+
+    Returns
+    -------
+    numpy.ndarray
+        Entry indices, or an empty array when the block has no entries.
+    """
+    row_start = block_offsets[block_row]
+    row_stop = block_offsets[block_row + 1]
+    col_start = block_offsets[block_col]
+    col_stop = block_offsets[block_col + 1]
+    start = -1
+    stop = 0
+
+    for i in range(rows.size):
+        in_block = row_start <= rows[i] < row_stop and col_start <= cols[i] < col_stop
+        if in_block:
+            if start == -1:
+                start = i
+            stop = i + 1
+        elif start != -1:
+            break
+
+    if start == -1:
+        return host_xp.empty(0, dtype=host_xp.int64)
+    return host_xp.arange(start, stop)
