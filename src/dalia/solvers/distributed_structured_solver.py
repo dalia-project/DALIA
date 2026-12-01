@@ -16,7 +16,7 @@ from dalia.kernels.blockmapping import (
 from dalia.utils import allgather, allreduce, print_msg, synchronize
 
 # Set to True to run the original CPU mapping and check exact equality.
-CHECK_CPU_MAPPING = True
+CHECK_CPU_MAPPING = False
 
 if backend_flags["mpi_avail"]:
     from mpi4py import MPI
