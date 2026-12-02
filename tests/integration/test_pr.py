@@ -1,5 +1,3 @@
-import sys
-from pathlib import Path
 import numpy as np
 
 from dalia.configs import likelihood_config, dalia_config, submodels_config
@@ -8,9 +6,8 @@ from dalia.core.dalia import DALIA
 from dalia.utils import print_msg, get_host
 from dalia.submodels import RegressionSubModel
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
-from data_generators import generate_regression_data  # noqa: E402
-from itest_utils import generate_data  # noqa: E402
+from .data_generators import generate_regression_data
+from .utils import generate_data
 
 # Values used to generate the data
 N_OBS = 500
@@ -18,7 +15,7 @@ BETA = [1.0, -2.0, 0.5, 3.0, -1.5, 2.5]
 
 X_REL_TOL = 5e-2
 
-def pr_itest():
+def test_pr():
     # The data is generated from scratch, no data file of the repository is used
     data_dir = generate_data(
         "pr",
@@ -73,10 +70,4 @@ def pr_itest():
     print(f"x_dalia: {x_dalia}")
     rel_err_x = np.linalg.norm(x_dalia - x_original) / np.linalg.norm(x_original)
     print_msg("Normalized norm (x - x_original): ", f"{rel_err_x:.4e}")
-    if rel_err_x > X_REL_TOL:
-        return "x_tol_exceeded"
-
-    return "success"
-
-if __name__ == "__main__":
-    pr_itest()
+    assert rel_err_x <= X_REL_TOL, "Tolerance on the latent parameters exceeded"
