@@ -1,5 +1,3 @@
-import sys
-from pathlib import Path
 import numpy as np
 
 from dalia import xp
@@ -15,9 +13,8 @@ from dalia.models import CoregionalModel
 from dalia.submodels import RegressionSubModel, SpatioTemporalSubModel
 from dalia.utils import print_msg, get_host
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
-from data_generators import generate_coregional_spatio_temporal_data  # noqa: E402
-from itest_utils import generate_data  # noqa: E402
+from .data_generators import generate_coregional_spatio_temporal_data
+from .utils import check_iterations, generate_data
 
 # Values used to generate the data
 NX, NY, NT = 8, 8, 6
@@ -31,7 +28,7 @@ ETA_REL_TOL = 2e-1
 THETA_TOL = 5e-1
 TYPICAL_N_ITER = 23
 
-def gstcoreg2_itest():
+def test_gstcoreg2():
     # The data is generated from scratch, no data file of the repository is used
     data_dir = generate_data(
         "gstcoreg2",
@@ -218,12 +215,8 @@ def gstcoreg2_itest():
     # Run the optimization
     results = dalia.run()
 
-    # Check iterations behavior
-    success_msg : str = "success"
-    if results["optimization_iterations"] > TYPICAL_N_ITER:
-        success_msg = "warning_more_iters_than_typical"
-    elif results["optimization_iterations"] < TYPICAL_N_ITER:
-        success_msg = "success_less_iters_than_typical"
+    # The number of iterations is informative, it does not fail the test
+    check_iterations(results, TYPICAL_N_ITER)
 
     # Compare hyperparameters to the values used to generate the data
     theta_dalia = get_host(results["theta"])
@@ -232,8 +225,7 @@ def gstcoreg2_itest():
     # . relative error for the large values, absolute error for the small ones
     err_theta = np.abs(theta_dalia - theta_original) / np.maximum(1.0, np.abs(theta_original))
     print_msg("Max error (theta - theta_original): ", f"{np.max(err_theta):.4e}")
-    if np.max(err_theta) > THETA_TOL:
-        return "theta_tol_exceeded"
+    assert np.max(err_theta) <= THETA_TOL, "Tolerance on the hyperparameters exceeded"
 
     # Compare the linear predictor to the one used to generate the data
     x_original = x_original[get_host(dalia.model.permutation_latent_variables)]
@@ -241,10 +233,4 @@ def gstcoreg2_itest():
     eta_dalia = get_host(dalia.model.a @ results["x"])
     rel_err_eta = np.linalg.norm(eta_dalia - eta_original) / np.linalg.norm(eta_original)
     print_msg("Normalized norm (eta - eta_original): ", f"{rel_err_eta:.4e}")
-    if rel_err_eta > ETA_REL_TOL:
-        return "eta_tol_exceeded"
-
-    return success_msg
-
-if __name__ == "__main__":
-    gstcoreg2_itest()
+    assert rel_err_eta <= ETA_REL_TOL, "Tolerance on the linear predictor exceeded"
