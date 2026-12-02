@@ -1,6 +1,7 @@
 import os
 import runpy
 import shutil
+import warnings
 from pathlib import Path
 from typing import Callable
 
@@ -60,3 +61,20 @@ def generate_example_data(example_path: Path, seed: int = 0) -> Path:
             os.chdir(cwd)
 
     return generate_data(Path(example_path).name, run_script)
+
+
+def check_iterations(results: dict, typical_n_iter: int) -> None:
+    """Warn if the optimization took more iterations than it typically does.
+
+    The number of iterations is informative, it does not fail the test: pytest
+    reports the warning in its summary.
+    """
+    n_iter = results["optimization_iterations"]
+    print(f"Optimization iterations: {n_iter} (typical: {typical_n_iter})")
+
+    if n_iter > typical_n_iter:
+        warnings.warn(
+            f"The optimization took {n_iter} iterations, "
+            f"more than the typical {typical_n_iter}.",
+            stacklevel=2,
+        )
