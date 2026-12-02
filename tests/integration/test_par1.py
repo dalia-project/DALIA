@@ -1,4 +1,3 @@
-import sys
 from pathlib import Path
 import numpy as np
 
@@ -9,18 +8,16 @@ from dalia.core.dalia import DALIA
 from dalia.utils import print_msg, get_host
 from dalia.submodels import RegressionSubModel, AR1SubModel
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
-from itest_utils import generate_example_data  # noqa: E402
+from .utils import check_iterations, generate_example_data
 
-SCRIPT_DIR = Path(__file__).resolve()
-DALIA_DIR = SCRIPT_DIR.parent.parent.parent.parent
+DALIA_DIR = Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = DALIA_DIR / "examples" / "p_ar1"
 
 X_TOL = 1e2
 THETA_REL_TOL = 2e-1
 TYPICAL_N_ITER = 15
 
-def par1_itest():
+def test_par1():
     # The inputs of this example are not tracked, generate them from scratch
     data_dir = generate_example_data(EXAMPLE_PATH)
 
@@ -83,12 +80,8 @@ def par1_itest():
     )
     results = dalia.run()
 
-    # Check iterations behavior
-    success_msg : str = "success"
-    if results["optimization_iterations"] > TYPICAL_N_ITER:
-        success_msg = "warning_more_iters_than_typical"
-    elif results["optimization_iterations"] < TYPICAL_N_ITER:
-        success_msg = "success_less_iters_than_typical"
+    # The number of iterations is informative, it does not fail the test
+    check_iterations(results, TYPICAL_N_ITER)
 
     # Compare hyperparameters
     theta_user = get_host(results["theta"])
@@ -96,20 +89,11 @@ def par1_itest():
     print("theta user: ", theta_user)
     rel_err_theta = np.abs(theta_user - theta_original) / np.abs(theta_original)
     print_msg("Max relative error (theta - theta_ref): ", f"{np.max(rel_err_theta):.4e}")
-    if np.max(rel_err_theta) > THETA_REL_TOL:
-        return "theta_tol_exceeded"
+    assert np.max(rel_err_theta) <= THETA_REL_TOL, "Tolerance on the hyperparameters exceeded"
 
     # Compare latent parameters
     print(f"x_ref: {x_original}")
     print(f"x_dalia: {get_host(results['x'])}")
-    print_msg(
-        "Norm (x - x_ref):                ",
-        f"{np.linalg.norm(get_host(results['x']) - x_original):.4e}",
-    )
-    if np.linalg.norm(get_host(results["x"]) - x_original) > X_TOL:
-        return "x_tol_exceeded"
-
-    return success_msg
-
-if __name__ == "__main__":
-    par1_itest()
+    err_x = np.linalg.norm(get_host(results["x"]) - x_original)
+    print_msg("Norm (x - x_ref):                ", f"{err_x:.4e}")
+    assert err_x <= X_TOL, "Tolerance on the latent parameters exceeded"
