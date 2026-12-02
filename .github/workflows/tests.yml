@@ -59,13 +59,13 @@ jobs:
           python -c "from dalia import backend_flags; print(backend_flags)"
 
       - name: Unit and component integration tests
-        run: python -m pytest tests -v
+        run: python -m pytest tests/unit tests/component_integration -v
 
       - name: Unit and component integration tests (MPI, 2 processes)
-        run: mpirun -n 2 python -m pytest --with-mpi tests -v
+        run: mpirun -n 2 python -m pytest --with-mpi tests/unit tests/component_integration -v
 
       - name: Integration tests
-        run: python tests/integration/runner.py
+        run: python -m pytest tests/integration -v
 
       - name: Integration tests (MPI, 2 processes)
-        run: mpirun -n 2 python tests/integration/runner.py
+        run: mpirun -n 2 python -m pytest --with-mpi tests/integration -v
