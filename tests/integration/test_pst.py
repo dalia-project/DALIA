@@ -1,5 +1,3 @@
-import sys
-from pathlib import Path
 import numpy as np
 
 from dalia import xp
@@ -9,9 +7,8 @@ from dalia.core.dalia import DALIA
 from dalia.utils import print_msg, get_host
 from dalia.submodels import RegressionSubModel, SpatioTemporalSubModel
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
-from data_generators import generate_spatio_temporal_data  # noqa: E402
-from itest_utils import generate_data  # noqa: E402
+from .data_generators import generate_spatio_temporal_data
+from .utils import generate_data
 
 # Values used to generate the data
 NX, NY, NT = 10, 10, 10
@@ -22,7 +19,7 @@ BETA = [1.0, -0.5, 0.5, 0.8, -0.3, 0.4, -0.6, 0.2]
 ETA_REL_TOL = 2e-1
 THETA_TOL = 5e-1
 
-def pst_itest():
+def test_pst():
     # The data is generated from scratch, no data file of the repository is used
     data_dir = generate_data(
         "pst",
@@ -100,18 +97,11 @@ def pst_itest():
     # . relative error for the large values, absolute error for the small ones
     err_theta = np.abs(theta_dalia - theta_original) / np.maximum(1.0, np.abs(theta_original))
     print_msg("Max error (theta - theta_original): ", f"{np.max(err_theta):.4e}")
-    if np.max(err_theta) > THETA_TOL:
-        return "theta_tol_exceeded"
+    assert np.max(err_theta) <= THETA_TOL, "Tolerance on the hyperparameters exceeded"
 
     # Compare the linear predictor to the one used to generate the data
     eta_original = get_host(model.a @ xp.asarray(x_original))
     eta_dalia = get_host(model.a @ results["x"])
     rel_err_eta = np.linalg.norm(eta_dalia - eta_original) / np.linalg.norm(eta_original)
     print_msg("Normalized norm (eta - eta_original): ", f"{rel_err_eta:.4e}")
-    if rel_err_eta > ETA_REL_TOL:
-        return "eta_tol_exceeded"
-
-    return "success"
-
-if __name__ == "__main__":
-    pst_itest()
+    assert rel_err_eta <= ETA_REL_TOL, "Tolerance on the linear predictor exceeded"
