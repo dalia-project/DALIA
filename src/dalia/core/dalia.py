@@ -189,7 +189,7 @@ class DALIA:
                     comm=self.comm_qeval,
                     nccl_comm=self.nccl_comm,
                 )
-
+                
         # --- Set up recurrent variables
         self.gradient_f = xp.zeros(self.model.n_hyperparameters, dtype=xp.float64)
         self.f_values_i = xp.zeros(self.n_f_evaluations, dtype=xp.float64)
@@ -353,7 +353,7 @@ class DALIA:
             print_msg("Starting optimization.")
             self.iter = 0
             self.accepted_iter = 0
-
+            
             # Define a custom exception to signal early exit
             class OptimizationConvergedEarlyExit(Exception):
                 pass
@@ -625,7 +625,7 @@ class DALIA:
         self.model.theta[:] = theta_i
         f_theta = xp.zeros(1, dtype=xp.float64)
         tic_evaluate_f = time.perf_counter()
-
+        
         # --- Optimize x and evaluate the conditional of the latent parameters
         if self.model.is_likelihood_gaussian():
             # Done by both processes
@@ -650,7 +650,7 @@ class DALIA:
                 synchronize_gpu()
                 toc = time.perf_counter()
                 self.t_construction_qconditional += toc - tic
-
+                
                 self.solver.cholesky(A=Q_conditional, sparsity="bta")
 
                 rhs: NDArray = self.model.construct_information_vector(

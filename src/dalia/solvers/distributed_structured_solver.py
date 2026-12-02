@@ -198,7 +198,7 @@ class DistSerinvSolver(Solver):
         # Reset the tip block for reccurrent calls
         # print(f"WorldRank {self.rank} ENTERING {sparsity} cholesky.", flush=True)
         self._spmatrix_to_structured(A, sparsity)
-
+        
         tic = time.perf_counter()
         synchronize(comm=self.comm)
         if sparsity == "bta":
@@ -230,6 +230,8 @@ class DistSerinvSolver(Solver):
         synchronize(comm=self.comm)
         toc = time.perf_counter()
         self.t_cholesky += toc - tic
+        
+        print_msg(f"Cholesky finished. sparsity: {sparsity}. Time: {toc - tic:.6f} s", flush=True)
 
     def solve(
         self,
@@ -375,7 +377,7 @@ class DistSerinvSolver(Solver):
                 raise ValueError(
                     f"Unknown sparsity pattern: {sparsity}. Use 'bt' or 'bta'."
                 )
-        else:
+        else:            
             mapping_setup = self.cpu_block_mapping[sparsity] is None
             tic = time.perf_counter()
             self.spmatrix_to_bt_bta_cpu(A, sparsity)
@@ -501,7 +503,7 @@ class DistSerinvSolver(Solver):
         arrow_bottom_blocks = self.A_arrow_bottom_blocks if sparsity == "bta" else None
         arrow_tip_block = self.A_arrow_tip_block if sparsity == "bta" else None
         coo = sp.sparse.coo_matrix(A)
-
+        
         if mapping is None:
             tic = time.perf_counter()
             block_sizes = xp_host.full(
@@ -560,6 +562,7 @@ class DistSerinvSolver(Solver):
         for destination, block_rows, block_cols, slice_idx in block_mapping:
             destination[block_rows, block_cols] = data[slice_idx]
         self.cpu_block_mapping[sparsity] = mapping
+        
 
     def _spmatrix_to_bta(
         self,
