@@ -1,5 +1,3 @@
-import sys
-from pathlib import Path
 import numpy as np
 
 from dalia import xp
@@ -9,9 +7,8 @@ from dalia.core.dalia import DALIA
 from dalia.utils import print_msg, get_host
 from dalia.submodels import RegressionSubModel
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
-from data_generators import generate_regression_data  # noqa: E402
-from itest_utils import generate_data  # noqa: E402
+from .data_generators import generate_regression_data
+from .utils import check_iterations, generate_data
 
 # Values used to generate the data
 N_OBS = 500
@@ -23,7 +20,7 @@ THETA_TOL = 2e-1
 MARG_VAR_TOL = 1e-6
 TYPICAL_N_ITER = 5
 
-def gr_itest():
+def test_gr():
     # The data is generated from scratch, no data file of the repository is used
     data_dir = generate_data(
         "gr",
@@ -75,12 +72,8 @@ def gr_itest():
     )
     results = dalia.run()
 
-    # Check iterations behavior
-    success_msg : str = "success"
-    if results["optimization_iterations"] > TYPICAL_N_ITER:
-        success_msg = "warning_more_iters_than_typical"
-    elif results["optimization_iterations"] < TYPICAL_N_ITER:
-        success_msg = "success_less_iters_than_typical"
+    # The number of iterations is informative, it does not fail the test
+    check_iterations(results, TYPICAL_N_ITER)
 
     # Compare hyperparameters to the values used to generate the data
     theta_dalia = get_host(results["theta"])
@@ -89,8 +82,7 @@ def gr_itest():
     # . relative error for the large values, absolute error for the small ones
     err_theta = np.abs(theta_dalia - theta_original) / np.maximum(1.0, np.abs(theta_original))
     print_msg("Max error (theta - theta_original): ", f"{np.max(err_theta):.4e}")
-    if np.max(err_theta) > THETA_TOL:
-        return "theta_tol_exceeded"
+    assert np.max(err_theta) <= THETA_TOL, "Tolerance on the hyperparameters exceeded"
 
     # Compare latent parameters to the values used to generate the data
     x_dalia = get_host(results["x"])
@@ -98,22 +90,13 @@ def gr_itest():
     print(f"x_dalia: {x_dalia}")
     rel_err_x = np.linalg.norm(x_dalia - x_original) / np.linalg.norm(x_original)
     print_msg("Normalized norm (x - x_original): ", f"{rel_err_x:.4e}")
-    if rel_err_x > X_REL_TOL:
-        return "x_tol_exceeded"
+    assert rel_err_x <= X_REL_TOL, "Tolerance on the latent parameters exceeded"
 
     # Compare marginal variances of latent parameters against a dense inverse
     var_latent_params = get_host(results["marginal_variances_latent"])
     dalia.model.theta_internal = results["theta_internal"]
     Qconditional = dalia.model.construct_Q_conditional(eta=model.a @ model.x)
     Qinv_ref = xp.linalg.inv(Qconditional.toarray())
-    print_msg(
-        "Norm (marg var latent - ref):    ",
-        f"{np.linalg.norm(var_latent_params - get_host(xp.diag(Qinv_ref))):.4e}",
-    )
-    if np.linalg.norm(var_latent_params - get_host(xp.diag(Qinv_ref))) > MARG_VAR_TOL:
-        return "marg_var_tol_exceeded"
-
-    return success_msg
-
-if __name__ == "__main__":
-    gr_itest()
+    err_marg_var = np.linalg.norm(var_latent_params - get_host(xp.diag(Qinv_ref)))
+    print_msg("Norm (marg var latent - ref):    ", f"{err_marg_var:.4e}")
+    assert err_marg_var <= MARG_VAR_TOL, "Tolerance on the marginal variances exceeded"
