@@ -77,6 +77,7 @@ show_help() {
     echo "OPTIONS:"
     echo "  --unit                Run only unit tests (unit/ directory)"
     echo "  --component-integration  Run only component integration tests (component_integration/ directory)"
+    echo "  --integration         Run only integration tests (integration/ directory)"
     echo "  --cpu                 Run only CPU backend tests (NumPy)"
     echo "  --gpu                 Run only GPU backend tests (CuPy)"
     echo "  --mpi                 Run only MPI distributed tests"
@@ -88,6 +89,7 @@ show_help() {
     echo "  $0 --unit --cpu       Run unit tests on CPU backend only"
     echo "  $0 --mpi --gpu --yes  Run MPI tests on GPU backend without confirmation"
     echo "  $0 --component-integration  Run component integration tests on all available backends"
+    echo "  $0 --integration --cpu  Run integration tests on CPU backend only"
     echo
 }
 
@@ -95,6 +97,7 @@ parse_arguments() {
     # Parse command-line arguments and set global flags
     RUN_UNIT=0
     RUN_COMPONENT_INTEGRATION=0
+    RUN_INTEGRATION=0
     RUN_CPU=0
     RUN_GPU=0
     RUN_MPI=0
@@ -110,6 +113,10 @@ parse_arguments() {
                 ;;
             --component-integration)
                 RUN_COMPONENT_INTEGRATION=1
+                RUN_ALL=0
+                ;;
+            --integration)
+                RUN_INTEGRATION=1
                 RUN_ALL=0
                 ;;
             --cpu)
@@ -147,6 +154,7 @@ parse_arguments() {
     if [ $RUN_ALL -eq 1 ]; then
         RUN_UNIT=1
         RUN_COMPONENT_INTEGRATION=1
+        RUN_INTEGRATION=1
         RUN_CPU=1
         RUN_GPU=1
         RUN_MPI=1
@@ -385,15 +393,18 @@ get_test_directories() {
     # Determine which test directories to run based on command-line arguments
     local test_dirs=""
     
-    if [ $RUN_UNIT -eq 1 ] && [ $RUN_COMPONENT_INTEGRATION -eq 1 ]; then
-        test_dirs="unit/ component_integration/"
-    elif [ $RUN_UNIT -eq 1 ]; then
-        test_dirs="unit/"
-    elif [ $RUN_COMPONENT_INTEGRATION -eq 1 ]; then
-        test_dirs="component_integration/"
+    if [ $RUN_UNIT -eq 1 ]; then
+        test_dirs="$test_dirs unit/"
+    fi
+    if [ $RUN_COMPONENT_INTEGRATION -eq 1 ]; then
+        test_dirs="$test_dirs component_integration/"
+    fi
+    if [ $RUN_INTEGRATION -eq 1 ]; then
+        test_dirs="$test_dirs integration/"
     fi
     
-    echo "$test_dirs"
+    # Strip the leading space
+    echo "${test_dirs# }"
 }
 
 run_numpy_tests() {

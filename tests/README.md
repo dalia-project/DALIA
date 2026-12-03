@@ -1,5 +1,8 @@
 # DALIA testing folder
-The DALIA testing suite is in construction. Integration tests are not yet available, for now you can refer to the examples provided in the `examples/` directory for testing of the entire pipeline.
+The DALIA testing suite is in construction. It is made of three categories of tests, all of them run with `pytest`:
+- `unit/`: unit tests,
+- `component_integration/`: tests of the components (solvers) against reference implementations,
+- `integration/`: tests of the entire pipeline on small models, see `integration/readme.md`.
 
 
 ## How to run tests
@@ -9,6 +12,15 @@ The tests can either be run directly using `pytest` or through the provided `run
 In a "functionnal" environment, on a cluster with the appropriate modules loaded, and with a working conda environment activated, you can run the tests as follows:
 - Directly using: `./runner.sh`
 - Check available options: `./runner.sh --help`.
+- Select a category: `./runner.sh --unit`, `./runner.sh --component-integration` or `./runner.sh --integration`.
+
+## Continuous integration
+
+The workflow `.github/workflows/tests.yml` runs on every pull request and on every push to `main` and `dev`. On a GitHub hosted runner (CPU only, NumPy backend) it runs, sequentially and with 2 MPI processes:
+- the unit and component integration tests: `pytest tests/unit tests/component_integration`,
+- the integration tests: `pytest tests/integration`.
+
+The GPU backend (CuPy) is not covered by the workflow, it has to be tested on a machine with a GPU using `ARRAY_MODULE=cupy`.
 
 ## Tests status
 
