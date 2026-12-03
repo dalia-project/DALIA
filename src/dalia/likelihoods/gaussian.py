@@ -55,7 +55,7 @@ class GaussianLikelihood(Likelihood):
         if theta <= 0:
             raise ValueError(f"theta must be positive, got {theta}")
 
-        yEta = eta - y
+        yEta = self.inverse_link(eta) - y
         # print("xp.exp(theta) in lh:", xp.exp(theta))
 
         likelihood: float = (
@@ -99,7 +99,7 @@ class GaussianLikelihood(Likelihood):
         if theta <= 0:
             raise ValueError(f"theta must be positive, got {theta}")
 
-        gradient_likelihood: NDArray = -theta * (eta - y)
+        gradient_likelihood: NDArray = -theta * (self.inverse_link(eta) - y)
 
         return gradient_likelihood
 

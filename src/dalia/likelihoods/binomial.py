@@ -19,7 +19,7 @@ class BinomialLikelihood(Likelihood):
         config: BinomialLikelihoodConfig,
     ) -> None:
         """Initializes the Binomial likelihood."""
-        super().__init__(config, n_observations)
+        super().__init__(n_observations, config)
 
         # Load the extra coeficients for Binomial likelihood
         try:
@@ -31,12 +31,20 @@ class BinomialLikelihood(Likelihood):
         except FileNotFoundError:
             self.n_trials: NDArray = xp.ones((n_observations), dtype=int)
 
-        if config.model.likelihood.link_function == "sigmoid":
+        if config.link_function == "sigmoid":
             self.link_function = sigmoid
         else:
             raise NotImplementedError(
-                f"Link function {config.model.likelihood.link_function} not implemented."
+                f"Link function {config.link_function} not implemented."
             )
+
+    def link(self, mu: NDArray) -> NDArray:
+        """Return logit(mu) for a probability strictly between zero and one."""
+        return xp.log(mu) - xp.log1p(-mu)
+
+    def inverse_link(self, eta: NDArray) -> NDArray:
+        """Return probability mu = sigmoid(eta), before trial-count scaling."""
+        return self.link_function(eta)
 
     def evaluate_likelihood(
         self,
@@ -62,7 +70,7 @@ class BinomialLikelihood(Likelihood):
         -----
         - For now only a sigmoid link-function is implemented.
         """
-        linkEta: NDArray = self.link_function(eta)
+        linkEta: NDArray = self.inverse_link(eta)
 
         likelihood: float = xp.dot(y, xp.log(linkEta)) + xp.dot(
             self.n_trials - y, xp.log(1 - linkEta)
@@ -92,7 +100,7 @@ class BinomialLikelihood(Likelihood):
             Gradient of the likelihood with respect to eta.
         """
 
-        linkEta: NDArray = self.link_function(eta)
+        linkEta: NDArray = self.inverse_link(eta)
         grad_likelihood: NDArray = y - self.n_trials * linkEta
 
         return grad_likelihood
@@ -119,7 +127,7 @@ class BinomialLikelihood(Likelihood):
         """
         eta: NDArray = kwargs.get("eta")
 
-        linkEta: NDArray = self.link_function(eta)
+        linkEta: NDArray = self.inverse_link(eta)
         hess_likelihood: ArrayLike = -self.n_trials * linkEta * (1 - linkEta)
 
         return sp.sparse.diags(hess_likelihood)

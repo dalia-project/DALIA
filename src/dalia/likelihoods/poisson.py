@@ -18,7 +18,7 @@ class PoissonLikelihood(Likelihood):
         config: PoissonLikelihoodConfig,
     ) -> None:
         """Initializes the Poisson likelihood."""
-        super().__init__(config, n_observations)
+        super().__init__(n_observations, config)
 
         # Load the extra coeficients for Poisson likelihood
         try:
@@ -32,13 +32,21 @@ class PoissonLikelihood(Likelihood):
         else:
             self.e: NDArray = xp.asarray(e)
 
+    def link(self, mu: NDArray) -> NDArray:
+        """Return log(mu) for a positive rate before exposure scaling."""
+        return xp.log(mu)
+
+    def inverse_link(self, eta: NDArray) -> NDArray:
+        """Return rate mu = exp(eta); expected counts are ``self.e * mu``."""
+        return xp.exp(eta)
+
     def evaluate_likelihood(
         self,
         eta: NDArray,
         y: NDArray,
         **kwargs,
     ) -> float:
-        likelihood: float = xp.dot(eta, y) - xp.sum(self.e * xp.exp(eta))
+        likelihood: float = xp.dot(eta, y) - xp.sum(self.e * self.inverse_link(eta))
 
         return likelihood
 
@@ -48,7 +56,7 @@ class PoissonLikelihood(Likelihood):
         y: NDArray,
         **kwargs,
     ) -> NDArray:
-        gradient_likelihood: NDArray = y - self.e * xp.exp(eta)
+        gradient_likelihood: NDArray = y - self.e * self.inverse_link(eta)
 
         return gradient_likelihood
 
@@ -58,6 +66,8 @@ class PoissonLikelihood(Likelihood):
     ) -> ArrayLike:
         eta: NDArray = kwargs.get("eta")
 
-        hessian_likelihood: ArrayLike = -1.0 * sp.sparse.diags(self.e * xp.exp(eta))
+        hessian_likelihood: ArrayLike = -1.0 * sp.sparse.diags(
+            self.e * self.inverse_link(eta)
+        )
 
         return hessian_likelihood
