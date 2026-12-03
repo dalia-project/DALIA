@@ -13,6 +13,12 @@ from dalia.configs.submodels_config import SubModelConfig
 class SubModel(ABC):
     """Abstract core class for statistical models."""
 
+    # An intrinsic submodel has a rank-deficient precision matrix (e.g. a random
+    # walk). Setting intrinsic = True in a submodel adds a constant to the diagonal
+    # of its construct_Q_prior. The constraints that identify the submodel are
+    # declared in its _construct_identifiability_constraints.
+    intrinsic: bool = False
+
     def __init__(
         self,
         config: SubModelConfig,
@@ -52,6 +58,65 @@ class SubModel(ABC):
         except FileNotFoundError:
             self.x_initial: NDArray = xp.zeros((self.a.shape[1]), dtype=float)
 
+    def __init_subclass__(cls) -> None:
+        if cls.intrinsic:
+            cls.construct_Q_prior = cls._add_diagonal(cls.construct_Q_prior)
+
+    @staticmethod
+    def _add_diagonal(construct_Q_prior):
+        """Wrap the construct_Q_prior of an intrinsic submodel: its precision matrix is
+        rank deficient, so the constant config.diagonal is added to its diagonal,
+
+        Q = construct_Q_prior(...) + diagonal * I, with I the identity matrix.
+        """
+
+        def wrapper(self, **kwargs):
+            Q_prior = construct_Q_prior(self, **kwargs)
+            Q_prior = Q_prior + self.config.diagonal * sp.sparse.identity(
+                self.n_latent_parameters
+            )
+
+            # need this -> otherwise there might be a sorting issue
+            Q_prior = Q_prior.tocsr()
+            Q_prior.sort_indices()
+
+            return Q_prior.tocoo()
+
+        return wrapper
+
+    def construct_constraints(self) -> tuple:
+        """Construct the linear constraints c x = e declared in the config of the
+        submodel, on its own latent parameters, preceded by the identifiability
+        constraints of the submodel.
+
+        Returns
+        -------
+        c : NDArray
+            Constraint matrix of shape (k, n_latent_parameters), None without constraints.
+        e : NDArray
+            Right-hand side of shape (k,), None without constraints.
+        """
+        constraints = self._construct_identifiability_constraints()
+        constraints.extend(self.config.constraints)
+
+        if len(constraints) == 0:
+            return None, None
+
+        blocks = [
+            constraint.build(self.n_latent_parameters) for constraint in constraints
+        ]
+
+        c = xp.concatenate([c for c, _ in blocks], axis=0)
+        e = xp.concatenate([e for _, e in blocks])
+
+        return c, e
+
+    def _construct_identifiability_constraints(self) -> list:
+        """Construct the constraints the submodel needs to be identifiable, as a
+        list of ConstraintConfig. None by default: a submodel that needs them
+        (e.g. an intrinsic one) overrides this method.
+        """
+        return []
 
     @abstractmethod
     def construct_Q_prior(self, **kwargs) -> sp.sparse.coo_matrix:

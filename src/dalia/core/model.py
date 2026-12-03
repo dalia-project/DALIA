@@ -9,6 +9,7 @@ from tabulate import tabulate
 
 from dalia import ArrayLike, NDArray, sp, xp
 from dalia.configs.likelihood_config import LikelihoodConfig
+from dalia.configs.constraints_config import ConstraintConfig
 from dalia.configs.priorhyperparameters_config import (
     BetaPriorHyperparametersConfig,
     GaussianMVNPriorHyperparametersConfig,
@@ -35,6 +36,7 @@ from dalia.submodels import (
     AR1SubModel,
     AR2SubModel,
 )
+from dalia.submodels.random_walk import RandomWalkSubModel
 from dalia.utils import add_str_header, boxify, scaled_logit
 from dalia.utils.scalar_ndarray import ensure_scalar
 
@@ -46,9 +48,23 @@ class Model(ABC):
         self,
         submodels: list[SubModel],
         likelihood_config: LikelihoodConfig,
+        constraints: list[ConstraintConfig] = None,
         **kwargs,
     ) -> None:
-        """Initializes the model."""
+        """Initializes the model.
+
+        Parameters
+        ----------
+        submodels : list[SubModel]
+            Submodels of the latent field. Their own constraints are declared in
+            their configs and act on their block of the latent field.
+        likelihood_config : LikelihoodConfig
+            Configuration of the likelihood.
+        constraints : list[ConstraintConfig]
+            Linear constraints on the whole latent field. Their columns follow the
+            final latent order, in which a spatio-temporal submodel is moved to
+            the front.
+        """
         self.modeltype = kwargs.get("modeltype", "Default Model")
 
         # Check the order of the submodels, we want the SpatioTemporalSubModel first
@@ -242,6 +258,25 @@ class Model(ABC):
                 else:
                     raise ValueError("Unknown prior hyperparameter type for ph_tau")
 
+            elif isinstance(submodel, RandomWalkSubModel):
+
+                if isinstance(
+                    submodel.config.ph_tau, GaussianPriorHyperparametersConfig
+                ):
+                    self.prior_hyperparameters.append(
+                        GaussianPriorHyperparameters(
+                            config=submodel.config.ph_tau,
+                        )
+                    )
+                elif isinstance(submodel.config.ph_tau, GammaPriorHyperparametersConfig):
+                    self.prior_hyperparameters.append(
+                        GammaPriorHyperparameters(
+                            config=submodel.config.ph_tau,
+                        )
+                    )
+                else:
+                    raise ValueError("Unknown prior hyperparameter type for ph_tau")
+
             elif isinstance(submodel, BrainiacSubModel):
                 # h2 hyperparameters
                 if isinstance(submodel.config.ph_h2, BetaPriorHyperparametersConfig):
@@ -330,6 +365,9 @@ class Model(ABC):
                 ] = submodel.x_initial
 
             self.a: NDArray = xp.concatenate(data, axis=1)
+
+        # --- Linear constraints c x = e from the submodels and the model
+        self.c, self.e = self.construct_constraints(constraints)
 
         self.permutation_latent_variables = xp.arange(0, self.n_latent_parameters, 1)
         self.inverse_permutation_latent_variables = xp.arange(
@@ -478,6 +516,65 @@ class Model(ABC):
 
     ########################################################################
 
+    def construct_constraints(self, constraints: list[ConstraintConfig] = None) -> tuple:
+        """Combine the constraints of the submodels and of the model into c x = e.
+
+        Parameters
+        ----------
+        constraints : list[ConstraintConfig]
+            Model-level constraints, acting on the whole latent field.
+
+        Returns
+        -------
+        c : NDArray
+            Constraint matrix of shape (k, n_latent_parameters), None without constraints.
+        e : NDArray
+            Right-hand side of shape (k,), None without constraints.
+
+        Notes
+        -----
+        Each submodel constructs its constraints on its own latent parameters; they
+        are placed at the columns of its block, after the reordering of the
+        submodels. The rows are stacked: submodels first, in their final order,
+        then the model constraints.
+        """
+        c_rows = []
+        e_rows = []
+
+        for i, submodel in enumerate(self.submodels):
+            submodel_c, submodel_e = submodel.construct_constraints()
+            if submodel_c is None:
+                continue
+
+            c = xp.zeros(
+                (submodel_c.shape[0], self.n_latent_parameters), dtype=xp.float64
+            )
+            c[
+                :, self.latent_parameters_idx[i] : self.latent_parameters_idx[i + 1]
+            ] = submodel_c
+
+            c_rows.append(c)
+            e_rows.append(submodel_e)
+
+        for constraint in constraints or []:
+            c, e = constraint.build(self.n_latent_parameters)
+            c_rows.append(c)
+            e_rows.append(e)
+
+        if len(c_rows) == 0:
+            return None, None
+
+        c = xp.concatenate(c_rows, axis=0)
+        e = xp.concatenate(e_rows)
+
+        if xp.linalg.matrix_rank(c) < c.shape[0]:
+            raise ValueError(
+                "The combined constraints c must have full row rank: some constraints "
+                "are redundant or conflicting."
+            )
+
+        return c, e
+
     def construct_Q_prior(self) -> sp.sparse.spmatrix:
         kwargs = {}
 
@@ -530,6 +627,13 @@ class Model(ABC):
                             self.theta_external[hp_idx]
                         )
                         # kwargs[self.theta_keys[hp_idx]] = float(theta_interpret[hp_idx])
+                elif isinstance(submodel, RandomWalkSubModel):
+                    for hp_idx in range(
+                        self.hyperparameters_idx[i], self.hyperparameters_idx[i + 1]
+                    ):
+                        kwargs[self.theta_keys[hp_idx]] = float(
+                            self.theta_external[hp_idx]
+                        )
                 elif isinstance(submodel, RegressionSubModel):
                     ...
 
@@ -598,6 +702,13 @@ class Model(ABC):
                             self.theta_external[hp_idx]
                         )
                         # kwargs[self.theta_keys[hp_idx]] = float(theta_interpret[hp_idx])
+                elif isinstance(submodel, RandomWalkSubModel):
+                    for hp_idx in range(
+                        self.hyperparameters_idx[i], self.hyperparameters_idx[i + 1]
+                    ):
+                        kwargs[self.theta_keys[hp_idx]] = float(
+                            self.theta_external[hp_idx]
+                        )
 
                 submodel_Q_prior = submodel.construct_Q_prior(**kwargs)
 
@@ -772,18 +883,20 @@ class Model(ABC):
             "Number of Latent Parameters",
             "Number of Observations",
             "Type of Likelihood",
+            "Number of Constraints",
         ]
         values = [
             self.n_hyperparameters,
             self.n_latent_parameters,
             self.n_observations,
             self.likelihood_config.type.capitalize(),
+            0 if self.c is None else self.c.shape[0],
         ]
 
         model_table = tabulate(
             [headers, values],
             tablefmt="fancy_grid",
-            colalign=("center", "center", "center", "center"),
+            colalign=("center", "center", "center", "center", "center"),
         )
 
         # Add the header title
@@ -867,3 +980,15 @@ class Model(ABC):
     def total_number_fixed_effects(self) -> int:
         """Get the number of fixed effects."""
         return self.n_fixed_effects
+
+    def latent_to_external_order(self, values: NDArray) -> NDArray:
+        """Copy of a vector indexed by the latent variables, from the internal order
+        of the model to the external order, the one in which the user declared the
+        latent variables."""
+        return values[self.inverse_permutation_latent_variables]
+
+    def latent_to_internal_order(self, values: NDArray) -> NDArray:
+        """Copy of a vector indexed by the latent variables, from the external order,
+        the one in which the user declared the latent variables, to the internal
+        order of the model."""
+        return values[self.permutation_latent_variables]
