@@ -1,14 +1,17 @@
 # Copyright 2024-2025 DALIA authors. All rights reserved.
 
+import copy
 import logging
+import time
 
 from scipy import optimize
+from scipy.stats import norm
 from tabulate import tabulate
-import copy
 
 from dalia import ArrayLike, NDArray, backend_flags, comm_rank, comm_size, sp, xp
 from dalia.configs.dalia_config import DaliaConfig
 from dalia.core.model import Model
+from dalia.prior_hyperparameters import GaussianMVNPriorHyperparameters
 from dalia.solvers import (
     DenseSolver,
     DistSerinvSolver,
@@ -21,7 +24,9 @@ from dalia.utils import (
     add_str_header,
     allreduce,
     ascii_logo,
+    bcast,
     boxify,
+    check_vector_consistency,
     extract_diagonal,
     format_size,
     free_unused_gpu_memory,
@@ -33,8 +38,12 @@ from dalia.utils import (
     smartsplit,
     synchronize,
     synchronize_gpu,
-    check_vector_consistency,
-    bcast,
+)
+from dalia.utils.gaussian_quadrature import compute_variance_gauss_hermite
+from dalia.utils.reparametrizations import (
+    compute_bounds,
+    compute_transformed_pdf,
+    compute_transformed_quantiles,
 )
 
 if backend_flags["mpi_avail"]:
@@ -44,8 +53,6 @@ if backend_flags["nccl_avail"]:
     from cupy.cuda import nccl
 else:
     nccl = None
-
-import time
 
 xp.set_printoptions(precision=8, suppress=True, linewidth=150)
 
@@ -684,8 +691,6 @@ class DALIA:
         hyperparameters, log likelihood, log prior of the latent parameters,
         and log conditional of the latent parameters.
         """
-        import time
-
         tic = time.time()
 
         # self.model.theta_internal[:] = theta_i
@@ -1061,11 +1066,6 @@ class DALIA:
             }
         }
 
-        # Import necessary functions
-        from dalia.utils.gaussian_quadrature import compute_variance_gauss_hermite
-        from dalia.utils.reparametrizations import compute_bounds, compute_transformed_pdf, compute_transformed_quantiles
-        from dalia.prior_hyperparameters import GaussianMVNPriorHyperparameters
-
         hp_offset = 0
         for i, prior in enumerate(self.model.prior_hyperparameters):
             if isinstance(prior, GaussianMVNPriorHyperparameters):
@@ -1115,7 +1115,6 @@ class DALIA:
                     )
 
                     # Also compute internal quantiles for completeness
-                    from scipy.stats import norm
                     quantiles_internal = get_device(norm.ppf(get_host(quantiles), loc=get_host(theta_internal_i), scale=get_host(xp.sqrt(marg_var_internal_i))))
 
                     param_dict['quantiles'] = {
@@ -1178,7 +1177,6 @@ class DALIA:
                     )
 
                     # Also compute internal quantiles for completeness
-                    from scipy.stats import norm
                     quantiles_internal = get_device(norm.ppf(get_host(quantiles), loc=get_host(theta_internal_i), scale=get_host(xp.sqrt(marg_var_internal_i))))
 
                     param_dict['quantiles'] = {
@@ -1333,6 +1331,76 @@ class DALIA:
     ## computed in get_marginal_variances_observations()
     ## and develops posterior marginal distributions of expected value of the observations
 
+
+    def get_marginal_variances_expected_response(
+        self, mean_eta: NDArray, variances_eta: NDArray, n_points: int = 30
+    ) -> NDArray:
+        """Compute marginal variances of conditional expected observations.
+
+        Parameters
+        ----------
+        mean_eta : NDArray
+            Marginal Gaussian predictor means in existing observation order.
+        variances_eta : NDArray
+            Matching marginal predictor variances from the same Gaussian
+            approximation and in the same observation order.
+        n_points : int, optional
+            Number of Gauss-Hermite quadrature points. Default is 30.
+
+        Returns
+        -------
+        NDArray
+            Variances of the conditional response means. Poisson exposure
+            and binomial trial-count scaling are included.
+
+        Raises
+        ------
+        NotImplementedError
+            If the likelihood is not Gaussian, Poisson or binomial.
+
+        Notes
+        -----
+        Uses the supplied Gaussian predictor marginals at fixed hyperparameters.
+        Observation noise and hyperparameter uncertainty are excluded.
+        Quadrature accuracy depends on ``n_points`` and the predictor variances.
+
+        Existing covariance calculations are not repeated or modified.
+
+        Examples
+        --------
+        >>> variances_expected = dalia.get_marginal_variances_expected_response(
+        ...     mean_eta, variances_eta
+        ... )
+        """
+        likelihood_type = self.model.likelihood_config.type
+        if likelihood_type == "gaussian":
+            return variances_eta
+
+        # TODO: figure out cleaner way to do this in the future
+        likelihood = self.model.likelihood
+        if likelihood_type == "poisson":
+            scale = likelihood.e
+        elif likelihood_type == "binomial":
+            scale = likelihood.n_trials
+        else:
+            raise NotImplementedError(f"Unsupported likelihood type: {likelihood_type!r}.")
+
+        mu_at_mean_eta = likelihood.inverse_link(mean_eta)
+
+        # Center m = scale * g⁻¹(η) at fixed c = scale * g⁻¹(E[η]).
+        # Computes E[(M − c)²] − E[M − c]² = Var(M).
+        # improves numerical accuracy without changing the variance
+        def centered_response_mean(eta, direction):
+            return scale * (likelihood.inverse_link(eta) - mu_at_mean_eta)
+
+        result = compute_variance_gauss_hermite(
+            mean_eta,
+            variances_eta,
+            centered_response_mean,
+            n_points=n_points,
+        )
+
+        return result["variance"]
 
     def _inner_iteration(
         self,
